@@ -13,6 +13,7 @@ using namespace godot;
 #include "live2d_shader_library.h"
 
 #include <Rendering/CubismClippingManager.hpp>
+#include <Rendering/CubismRenderer.hpp>
 
 #include <Rendering/CubismClippingManager.tpp>
 
@@ -20,56 +21,6 @@ using namespace godot;
 void Csm::Rendering::CubismRenderer::StaticRelease() {}
 
 using DrawableObjectType = Csm::Rendering::CubismRenderer::DrawableObjectType;
-
-using Live2DClippingManagerBase = Csm::Rendering::CubismClippingManager<Live2DClippingContext, void>;
-
-class Live2DClippingContext : public Csm::Rendering::CubismClippingContext {
-public:
-	Live2DClippingContext(Live2DClippingManagerBase *p_manager, Csm::CubismModel &p_model,
-			const Csm::csmInt32 *p_clipping_drawable_indices, Csm::csmInt32 p_clip_count) :
-			Csm::Rendering::CubismClippingContext(p_clipping_drawable_indices, p_clip_count) {
-		(void)p_manager;
-		(void)p_model;
-	}
-};
-
-class Live2DClippingManager : public Live2DClippingManagerBase {
-public:
-	int32_t get_mask_context_count() const {
-		return static_cast<int32_t>(_clippingContextListForMask.GetSize());
-	}
-
-	Live2DClippingContext *get_mask_context(int32_t p_index) const {
-		return _clippingContextListForMask[p_index];
-	}
-
-	Live2DClippingContext *get_context_for_drawable(int32_t p_drawable_index) const {
-		if (p_drawable_index < 0 || p_drawable_index >= static_cast<int32_t>(_clippingContextListForDraw.GetSize())) {
-			return nullptr;
-		}
-		return _clippingContextListForDraw[p_drawable_index];
-	}
-
-	void setup_matrix_for_drawable(Live2DClippingContext *p_context) {
-		Csm::csmRectF *all_clipped_draw_rect = p_context->_allClippedDrawRect;
-		Csm::csmRectF *layout_bounds = p_context->_layoutBounds;
-		const Csm::csmFloat32 MARGIN = 0.05f;
-
-		_tmpBoundsOnModel.SetRect(all_clipped_draw_rect);
-		_tmpBoundsOnModel.Expand(all_clipped_draw_rect->Width * MARGIN, all_clipped_draw_rect->Height * MARGIN);
-
-		const Csm::csmFloat32 scale_x = layout_bounds->Width / _tmpBoundsOnModel.Width;
-		const Csm::csmFloat32 scale_y = layout_bounds->Height / _tmpBoundsOnModel.Height;
-
-		CreateMatrixForMask(false, layout_bounds, scale_x, scale_y);
-		p_context->_matrixForMask.SetMatrix(_tmpMatrixForMask.GetArray());
-		p_context->_matrixForDraw.SetMatrix(_tmpMatrixForDraw.GetArray());
-	}
-
-	const Csm::csmRectF &get_tmp_bounds_on_model() const {
-		return _tmpBoundsOnModel;
-	}
-};
 
 static void _encode_position(PackedByteArray &r_buffer, int32_t p_vertex_index, float p_x, float p_y) {
 	const int32_t offset = p_vertex_index * 12;
@@ -291,12 +242,12 @@ void Live2DRenderer::_update_mask_target(Csm::CubismModel &p_model) {
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 
+	clipping_manager->setup_clipping_context(p_model, DrawableObjectType::DrawableObjectType_Drawable);
+
 	const int32_t context_count = clipping_manager->get_mask_context_count();
 	int32_t using_count = 0;
 	for (int32_t ci = 0; ci < context_count; ++ci) {
-		Live2DClippingContext *context = clipping_manager->get_mask_context(ci);
-		clipping_manager->CalcClippedTotalBounds(p_model, context, DrawableObjectType::DrawableObjectType_Drawable);
-		if (context->_isUsing) {
+		if (clipping_manager->get_mask_context(ci)->_isUsing) {
 			++using_count;
 		}
 	}
@@ -312,7 +263,6 @@ void Live2DRenderer::_update_mask_target(Csm::CubismModel &p_model) {
 
 	const Csm::CubismVector2 mask_size = clipping_manager->GetClippingMaskBufferSize();
 
-	int32_t prepared_context = -1;
 	for (int32_t i = 0; i < mask_sources.size(); ++i) {
 		MaskSourceRenderData &source = mask_sources.write[i];
 		Live2DClippingContext *context = clipping_manager->get_mask_context(source.context_index);
@@ -322,16 +272,8 @@ void Live2DRenderer::_update_mask_target(Csm::CubismModel &p_model) {
 			continue;
 		}
 
-		if (source.context_index != prepared_context) {
-			clipping_manager->setup_matrix_for_drawable(context);
-			prepared_context = source.context_index;
-		}
-
-		const Csm::csmRectF &bounds = clipping_manager->get_tmp_bounds_on_model();
 		const Csm::csmRectF *layout = context->_layoutBounds;
 		const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = clipping_manager->GetChannelFlagAsColor(context->_layoutChannelIndex);
-		const Csm::csmFloat32 scale_x = layout->Width / bounds.Width;
-		const Csm::csmFloat32 scale_y = layout->Height / bounds.Height;
 
 		const int32_t di = source.drawable_index;
 		const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(di);
@@ -347,9 +289,10 @@ void Live2DRenderer::_update_mask_target(Csm::CubismModel &p_model) {
 			const Csm::csmFloat32 vx = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep];
 			const Csm::csmFloat32 vy = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep + 1];
 
-			_encode_position(update_buffer, vi,
-					((vx - bounds.X) * scale_x + layout->X) * mask_size.X,
-					((vy - bounds.Y) * scale_y + layout->Y) * mask_size.Y);
+			const Csm::csmFloat32 u = context->_matrixForDraw.TransformX(vx);
+			const Csm::csmFloat32 v = context->_matrixForDraw.TransformY(vy);
+
+			_encode_position(update_buffer, vi, u * mask_size.X, v * mask_size.Y);
 		}
 		rs->mesh_surface_update_vertex_region(source.mesh_rid, 0, 0, update_buffer);
 		rs->mesh_set_custom_aabb(source.mesh_rid, AABB(Vector3(0, 0, 0), Vector3(mask_size.X, mask_size.Y, 0)));
@@ -370,10 +313,6 @@ void Live2DRenderer::_release_drawables() {
 		if (d.canvas_item_rid.is_valid()) {
 			_free_rid(d.canvas_item_rid);
 			d.canvas_item_rid = RID();
-		}
-		if (d.backbuffer_copy_rid.is_valid()) {
-			_free_rid(d.backbuffer_copy_rid);
-			d.backbuffer_copy_rid = RID();
 		}
 		if (d.mesh_rid.is_valid()) {
 			_free_rid(d.mesh_rid);
@@ -415,27 +354,33 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 		const int32_t draw_index = _get_draw_index(p_model, di);
 		rs->canvas_item_set_draw_index(canvas_item_rid, draw_index);
 
-		const bool is_using_masking = mask_counts && mask_counts[di] > 0 && _has_mask_target();
-
 		const Csm::csmBlendMode blend_mode = p_model.GetDrawableBlendModeType(di);
+		int32_t color_blend = blend_mode.GetColorBlendType();
+		int32_t alpha_blend = blend_mode.GetAlphaBlendType();
+
+		if (color_blend < 0 || color_blend > Live2D::Cubism::Core::csmColorBlendType_Color) {
+			color_blend = Live2D::Cubism::Core::csmColorBlendType_Normal;
+			ERR_PRINT_ONCE("[GDLive2D] Invalid drawable color blend type; falling back to Normal.");
+		}
+		if (alpha_blend < 0 || alpha_blend > Live2D::Cubism::Core::csmAlphaBlendType_DisjointOver) {
+			alpha_blend = Live2D::Cubism::Core::csmAlphaBlendType_Over;
+			ERR_PRINT_ONCE("[GDLive2D] Invalid drawable alpha blend type; falling back to Over.");
+		}
+
+		const bool is_using_masking = mask_counts && mask_counts[di] > 0 && _has_mask_target();
 		const bool masked = is_using_masking && clipping_manager->get_context_for_drawable(di) != nullptr;
 
-		Ref<ShaderMaterial> material = _get_material(Live2DShaderLibrary::get_drawable_shader(blend_mode, masked), masked);
+		Ref<ShaderMaterial> material = _get_material(Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, masked), masked);
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
-		RID backbuffer_copy_rid;
-		if (Live2DShaderLibrary::requires_backbuffer(blend_mode)) {
-			backbuffer_copy_rid = rs->canvas_item_create();
-			rs->canvas_item_set_parent(backbuffer_copy_rid, render_context.base_rid);
-			rs->canvas_item_set_draw_index(backbuffer_copy_rid, draw_index - 1);
-			rs->canvas_item_set_copy_to_backbuffer(backbuffer_copy_rid, true, Rect2());
+		if (Live2DShaderLibrary::requires_screen_texture(color_blend, alpha_blend)) {
+			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
 		}
 
 		DrawableRenderData data;
 		data.drawable_index = di;
 		data.masked = masked;
 		data.canvas_item_rid = canvas_item_rid;
-		data.backbuffer_copy_rid = backbuffer_copy_rid;
 		data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(di));
 		data.mesh_rid = mesh_rid;
 		drawables.write[di] = data;
@@ -463,9 +408,6 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, int32_t drawabl
 
 	const bool visible = p_model.GetDrawableDynamicFlagIsVisible(di);
 	rs->canvas_item_set_visible(ci, visible);
-	if (d.backbuffer_copy_rid.is_valid()) {
-		rs->canvas_item_set_visible(d.backbuffer_copy_rid, visible);
-	}
 	if (!visible) {
 		return;
 	}

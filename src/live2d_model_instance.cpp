@@ -31,7 +31,6 @@ using namespace godot;
 
 #include "live2d_expression.h"
 #include "live2d_motion.h"
-#include "live2d_renderer.h"
 
 #include <CubismModelSettingJson.hpp>
 #include <Math/CubismModelMatrix.hpp>

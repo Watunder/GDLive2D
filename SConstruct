@@ -62,6 +62,7 @@ link_cubism_core_library(env, thirdparty_cubism_core_dir)
 sources += glob.glob("*.cpp")
 sources += glob.glob("src/*.cpp")
 sources += glob.glob("src/editor/*.cpp")
+sources += glob.glob("src/rendering/*.cpp")
 
 BIN_DIR = env.Dir("#bin").abspath
 OBJ_DIR = os.path.join(BIN_DIR, "obj")

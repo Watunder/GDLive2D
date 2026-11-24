@@ -9,7 +9,7 @@ using namespace godot;
 #include "core/variant/variant.h"
 #endif
 
-#include "live2d_renderer.h"
+#include "rendering/live2d_renderer.h"
 
 #include <CubismFramework.hpp>
 #include <CubismModelSettingJson.hpp>

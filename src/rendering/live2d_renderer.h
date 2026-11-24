@@ -12,13 +12,11 @@ using namespace godot;
 #include "scene/resources/material.h"
 #endif
 
+#include "live2d_clipping_manager.h"
+
 #include <CubismFramework.hpp>
 #include <Math/CubismMatrix44.hpp>
 #include <Model/CubismModel.hpp>
-#include <Rendering/CubismRenderer.hpp>
-
-class Live2DClippingContext;
-class Live2DClippingManager;
 
 struct Live2DRenderContext {
 	RID base_rid;
@@ -43,7 +41,6 @@ public:
 		bool masked = false;
 
 		RID canvas_item_rid;
-		RID backbuffer_copy_rid;
 		RID texture_rid;
 		RID mesh_rid;
 	};

@@ -9,8 +9,6 @@ using namespace godot;
 #include "servers/rendering_server.h"
 #endif
 
-#include "live2d_renderer.h"
-
 #include <CubismDefaultParameterId.hpp>
 #include <CubismModelSettingJson.hpp>
 #include <Id/CubismIdManager.hpp>
@@ -30,7 +28,7 @@ Live2DUserModel::~Live2DUserModel() {
 	_delete_renderer();
 
 	if (setting_json) {
-		memdelete(setting_json);
+		CSM_DELETE(setting_json);
 		setting_json = nullptr;
 	}
 
@@ -105,7 +103,7 @@ void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 
 void Live2DUserModel::_delete_renderer() {
 	if (renderer) {
-		CSM_DELETE(renderer);
+		memdelete(renderer);
 		renderer = nullptr;
 	}
 }
@@ -115,7 +113,7 @@ void Live2DUserModel::create_renderer(const Live2DRenderContext &p_context) {
 		_delete_renderer();
 	}
 
-	renderer = CSM_NEW Live2DRenderer(p_context);
+	renderer = memnew(Live2DRenderer(p_context));
 	ERR_FAIL_COND(!renderer);
 
 	ERR_FAIL_COND(!model);
@@ -139,11 +137,11 @@ void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	}
 
 	if (setting_json) {
-		memdelete(setting_json);
+		CSM_DELETE(setting_json);
 		setting_json = nullptr;
 	}
 
-	setting_json = memnew(Csm::CubismModelSettingJson(json_buffer.ptr(), json_buffer.size()));
+	setting_json = CSM_NEW Csm::CubismModelSettingJson(json_buffer.ptr(), json_buffer.size());
 
 	if (setting_json->GetHitAreasCount() > 0) {
 		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");

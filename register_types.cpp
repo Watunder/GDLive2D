@@ -19,7 +19,7 @@ using namespace godot;
 #include "src/live2d_moc_file.h"
 #include "src/live2d_model_instance.h"
 #include "src/live2d_motion.h"
-#include "src/live2d_shader_library.h"
+#include "src/rendering/live2d_shader_library.h"
 
 #ifdef TOOLS_ENABLED
 #include "src/editor/live2d_editor_plugin.h"

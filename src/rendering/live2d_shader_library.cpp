@@ -1,7 +1,11 @@
 #include "live2d_shader_library.h"
 
+#include <Live2DCubismCore.hpp>
+
+#include <array>
+
 namespace {
-static const char *LIVE2D_SHADER_SOURCE = R"(
+static const char *LIVE2D_BLEND_SHADER_SOURCE = R"(
 shader_type canvas_item;
 
 #if defined(GODOT_BLEND_ADD)
@@ -306,88 +310,80 @@ void fragment() {
 }
 )";
 
-} //namespace
+constexpr int32_t COLOR_BLEND_COUNT = Live2D::Cubism::Core::csmColorBlendType_Color + 1;
+constexpr int32_t ALPHA_BLEND_COUNT = Live2D::Cubism::Core::csmAlphaBlendType_DisjointOver + 1;
+constexpr int32_t MASK_STATE_COUNT = 2; // Masked or not.
 
-static Ref<Shader> _make_shader(const String &p_defines, const char *p_source) {
-	String code = p_defines;
-	code += p_source;
+constexpr int32_t BLEND_SHADER_COUNT = COLOR_BLEND_COUNT * ALPHA_BLEND_COUNT * MASK_STATE_COUNT;
 
-	Ref<Shader> shader;
-	shader.instantiate();
-	shader->set_code(code);
-	return shader;
+constexpr int32_t SETUP_MASK_SHADER_INDEX = BLEND_SHADER_COUNT;
+
+constexpr int32_t SHADER_COUNT = SETUP_MASK_SHADER_INDEX + 1;
+
+std::array<Ref<Shader>, SHADER_COUNT> shaders;
+
+constexpr int32_t _get_blend_shader_index(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) noexcept {
+	return (p_color_blend * ALPHA_BLEND_COUNT + p_alpha_blend) * MASK_STATE_COUNT + (p_masked ? 1 : 0);
 }
 
-static bool _is_custom_blend(int32_t p_color_blend, int32_t p_alpha_blend) {
+constexpr bool _is_custom_blend(int32_t p_color_blend, int32_t p_alpha_blend) {
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible || p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
 		return false;
 	}
 	return !(p_color_blend == Live2D::Cubism::Core::csmColorBlendType_Normal && p_alpha_blend == Live2D::Cubism::Core::csmAlphaBlendType_Over);
 }
 
-static String _variant_defines(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
-	String defines;
-	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
-		defines = "#define GODOT_BLEND_ADD\n";
-	} else if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
-		defines = "#define GODOT_BLEND_MULTIPLY\n";
-	} else if (_is_custom_blend(p_color_blend, p_alpha_blend)) {
-		defines = "#define CUSTOM_BLEND_MODE\n";
-		defines += "#define COLOR_BLEND_MODE " + String::num_int64(p_color_blend) + "\n";
-		defines += "#define ALPHA_BLEND_MODE " + String::num_int64(p_alpha_blend) + "\n";
-	}
-	if (p_masked) {
-		defines += "#define MASKED\n";
-	}
-	return defines;
+Ref<Shader> _make_shader(const String &p_code) {
+	Ref<Shader> shader;
+	shader.instantiate();
+	shader->set_code(p_code);
+	return shader;
 }
 
-Ref<Shader> Live2DShaderLibrary::shaders[Live2DShaderLibrary::SHADER_COUNT];
+} //namespace
 
-Ref<Shader> Live2DShaderLibrary::setup_mask_shader;
+namespace Live2DShaderLibrary {
 
-int32_t Live2DShaderLibrary::_resolve_shader_index(int32_t &r_color_blend, int32_t &r_alpha_blend, bool p_masked) {
-	if (r_color_blend < 0 || r_color_blend >= COLOR_BLEND_COUNT) {
-		r_color_blend = Live2D::Cubism::Core::csmColorBlendType_Normal;
-	}
-	if (r_alpha_blend < 0 || r_alpha_blend >= ALPHA_BLEND_COUNT) {
-		r_alpha_blend = Live2D::Cubism::Core::csmAlphaBlendType_Over;
-	}
-	if (!_is_custom_blend(r_color_blend, r_alpha_blend)) {
-		r_alpha_blend = Live2D::Cubism::Core::csmAlphaBlendType_Over;
-	}
-	return (r_color_blend * ALPHA_BLEND_COUNT + r_alpha_blend) * 2 + (p_masked ? 1 : 0);
-}
-
-Ref<Shader> Live2DShaderLibrary::_get_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
-	const int32_t index = _resolve_shader_index(p_color_blend, p_alpha_blend, p_masked);
+Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
+	const int32_t index = _get_blend_shader_index(p_color_blend, p_alpha_blend, p_masked);
 
 	Ref<Shader> &shader = shaders[index];
 	if (shader.is_null()) {
-		shader = _make_shader(_variant_defines(p_color_blend, p_alpha_blend, p_masked), LIVE2D_SHADER_SOURCE);
+		String defines;
+		if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
+			defines = "#define GODOT_BLEND_ADD\n";
+		} else if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
+			defines = "#define GODOT_BLEND_MULTIPLY\n";
+		} else if (_is_custom_blend(p_color_blend, p_alpha_blend)) {
+			defines = "#define CUSTOM_BLEND_MODE\n";
+			defines += "#define COLOR_BLEND_MODE " + String::num_int64(p_color_blend) + "\n";
+			defines += "#define ALPHA_BLEND_MODE " + String::num_int64(p_alpha_blend) + "\n";
+		}
+		if (p_masked) {
+			defines += "#define MASKED\n";
+		}
+
+		shader = _make_shader(defines + LIVE2D_BLEND_SHADER_SOURCE);
 	}
 	return shader;
 }
 
-Ref<Shader> Live2DShaderLibrary::get_drawable_shader(const Csm::csmBlendMode &p_blend_mode, bool p_masked) {
-	return _get_shader(p_blend_mode.GetColorBlendType(), p_blend_mode.GetAlphaBlendType(), p_masked);
-}
-
-Ref<Shader> Live2DShaderLibrary::get_mask_shader() {
-	if (setup_mask_shader.is_null()) {
-		setup_mask_shader = _make_shader("", LIVE2D_SETUP_MASK_SOURCE);
+Ref<Shader> get_mask_shader() {
+	Ref<Shader> &shader = shaders[SETUP_MASK_SHADER_INDEX];
+	if (shader.is_null()) {
+		shader = _make_shader(LIVE2D_SETUP_MASK_SOURCE);
 	}
-	return setup_mask_shader;
+	return shader;
 }
 
-bool Live2DShaderLibrary::requires_backbuffer(const Csm::csmBlendMode &p_blend_mode) {
-	return _is_custom_blend(p_blend_mode.GetColorBlendType(), p_blend_mode.GetAlphaBlendType());
+bool requires_screen_texture(int32_t p_color_blend, int32_t p_alpha_blend) {
+	return _is_custom_blend(p_color_blend, p_alpha_blend);
 }
 
-void Live2DShaderLibrary::release() {
-	for (int32_t i = 0; i < SHADER_COUNT; ++i) {
-		shaders[i].unref();
+void release() {
+	for (Ref<Shader> &shader : shaders) {
+		shader.unref();
 	}
-
-	setup_mask_shader.unref();
 }
+
+} // namespace Live2DShaderLibrary
