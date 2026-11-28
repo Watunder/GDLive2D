@@ -375,6 +375,8 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 
 		if (Live2DShaderLibrary::requires_screen_texture(color_blend, alpha_blend)) {
 			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
+			rs->canvas_item_set_instance_shader_parameter(canvas_item_rid, "color_blend_mode", color_blend);
+			rs->canvas_item_set_instance_shader_parameter(canvas_item_rid, "alpha_blend_mode", alpha_blend);
 		}
 
 		DrawableRenderData data;

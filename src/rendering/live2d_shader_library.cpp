@@ -23,6 +23,8 @@ instance uniform vec4 screen_color;
 
 #ifdef CUSTOM_BLEND_MODE
 uniform sampler2D blend_texture : hint_screen_texture, repeat_disable, filter_nearest;
+instance uniform int color_blend_mode;
+instance uniform int alpha_blend_mode;
 #endif
 
 #ifdef MASKED
@@ -156,114 +158,82 @@ vec3 live2d_set_saturation(vec3 color, float saturation) {
     return color.g < color.r ? vec3(output_med, output_min, output_max) : vec3(output_min, output_med, output_max);
 }
 
-#ifndef COLOR_BLEND_MODE
-#error CUSTOM_BLEND_MODE requires COLOR_BLEND_MODE.
-#endif
-
-#if COLOR_BLEND_MODE == 0 // csmColorBlendType_Normal
 vec3 live2d_color_blend(vec3 source, vec3 destination) {
+    if (color_blend_mode == 0) { // csmColorBlendType_Normal
+        return source;
+    } else if (color_blend_mode == 3) { // csmColorBlendType_Add
+        return min(source + destination, vec3(1.0));
+    } else if (color_blend_mode == 4) { // csmColorBlendType_AddGlow
+        return source + destination;
+    } else if (color_blend_mode == 5) { // csmColorBlendType_Darken
+        return min(source, destination);
+    } else if (color_blend_mode == 6) { // csmColorBlendType_Multiply
+        return source * destination;
+    } else if (color_blend_mode == 7) { // csmColorBlendType_ColorBurn
+        return vec3(
+            live2d_color_burn(source.r, destination.r),
+            live2d_color_burn(source.g, destination.g),
+            live2d_color_burn(source.b, destination.b));
+    } else if (color_blend_mode == 8) { // csmColorBlendType_LinearBurn
+        return max(vec3(0.0), source + destination - 1.0);
+    } else if (color_blend_mode == 9) { // csmColorBlendType_Lighten
+        return max(source, destination);
+    } else if (color_blend_mode == 10) { // csmColorBlendType_Screen
+        return source + destination - source * destination;
+    } else if (color_blend_mode == 11) { // csmColorBlendType_ColorDodge
+        return vec3(
+            live2d_color_dodge(source.r, destination.r),
+            live2d_color_dodge(source.g, destination.g),
+            live2d_color_dodge(source.b, destination.b));
+    } else if (color_blend_mode == 12) { // csmColorBlendType_Overlay
+        return vec3(
+            live2d_overlay(source.r, destination.r),
+            live2d_overlay(source.g, destination.g),
+            live2d_overlay(source.b, destination.b));
+    } else if (color_blend_mode == 13) { // csmColorBlendType_SoftLight
+        return vec3(
+            live2d_soft_light(source.r, destination.r),
+            live2d_soft_light(source.g, destination.g),
+            live2d_soft_light(source.b, destination.b));
+    } else if (color_blend_mode == 14) { // csmColorBlendType_HardLight
+        return vec3(
+            live2d_hard_light(source.r, destination.r),
+            live2d_hard_light(source.g, destination.g),
+            live2d_hard_light(source.b, destination.b));
+    } else if (color_blend_mode == 15) { // csmColorBlendType_LinearLight
+        return vec3(
+            live2d_linear_light(source.r, destination.r),
+            live2d_linear_light(source.g, destination.g),
+            live2d_linear_light(source.b, destination.b));
+    } else if (color_blend_mode == 16) { // csmColorBlendType_Hue
+        return live2d_set_luma(live2d_set_saturation(source, live2d_saturation(destination)), live2d_luma(destination));
+    } else if (color_blend_mode == 17) { // csmColorBlendType_Color
+        return live2d_set_luma(source, live2d_luma(destination));
+    }
     return source;
 }
-#elif COLOR_BLEND_MODE == 3 // csmColorBlendType_Add
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return min(source + destination, vec3(1.0));
-}
-#elif COLOR_BLEND_MODE == 4 // csmColorBlendType_AddGlow
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return source + destination;
-}
-#elif COLOR_BLEND_MODE == 5 // csmColorBlendType_Darken
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return min(source, destination);
-}
-#elif COLOR_BLEND_MODE == 6 // csmColorBlendType_Multiply
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return source * destination;
-}
-#elif COLOR_BLEND_MODE == 7 // csmColorBlendType_ColorBurn
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_color_burn(source.r, destination.r), live2d_color_burn(source.g, destination.g), live2d_color_burn(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 8 // csmColorBlendType_LinearBurn
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return max(vec3(0.0), source + destination - 1.0);
-}
-#elif COLOR_BLEND_MODE == 9 // csmColorBlendType_Lighten
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return max(source, destination);
-}
-#elif COLOR_BLEND_MODE == 10 // csmColorBlendType_Screen
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return source + destination - source * destination;
-}
-#elif COLOR_BLEND_MODE == 11 // csmColorBlendType_ColorDodge
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_color_dodge(source.r, destination.r), live2d_color_dodge(source.g, destination.g), live2d_color_dodge(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 12 // csmColorBlendType_Overlay
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_overlay(source.r, destination.r), live2d_overlay(source.g, destination.g), live2d_overlay(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 13 // csmColorBlendType_SoftLight
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_soft_light(source.r, destination.r), live2d_soft_light(source.g, destination.g), live2d_soft_light(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 14 // csmColorBlendType_HardLight
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_hard_light(source.r, destination.r), live2d_hard_light(source.g, destination.g), live2d_hard_light(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 15 // csmColorBlendType_LinearLight
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return vec3(live2d_linear_light(source.r, destination.r), live2d_linear_light(source.g, destination.g), live2d_linear_light(source.b, destination.b));
-}
-#elif COLOR_BLEND_MODE == 16 // csmColorBlendType_Hue
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return live2d_set_luma(live2d_set_saturation(source, live2d_saturation(destination)), live2d_luma(destination));
-}
-#elif COLOR_BLEND_MODE == 17 // csmColorBlendType_Color
-vec3 live2d_color_blend(vec3 source, vec3 destination) {
-    return live2d_set_luma(source, live2d_luma(destination));
-}
-#else
-#error Unsupported COLOR_BLEND_MODE.
-#endif
 
 vec4 live2d_overlap_rgba(vec3 color, vec3 source, vec3 destination, vec3 parameter) {
     return vec4(color * parameter.x + source * parameter.y + destination * parameter.z, parameter.x + parameter.y + parameter.z);
 }
 
-#ifndef ALPHA_BLEND_MODE
-#error CUSTOM_BLEND_MODE requires ALPHA_BLEND_MODE.
-#endif
-
-#if ALPHA_BLEND_MODE == 0 // csmAlphaBlendType_Over
 vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
-    vec3 parameter = vec3(source.a * destination.a, source.a * (1.0 - destination.a), destination.a * (1.0 - source.a));
+    vec3 parameter;
+    if (alpha_blend_mode == 0) { // csmAlphaBlendType_Over
+        parameter = vec3(source.a * destination.a, source.a * (1.0 - destination.a), destination.a * (1.0 - source.a));
+    } else if (alpha_blend_mode == 1) { // csmAlphaBlendType_Atop
+        parameter = vec3(source.a * destination.a, 0.0, destination.a * (1.0 - source.a));
+    } else if (alpha_blend_mode == 2) { // csmAlphaBlendType_Out
+        parameter = vec3(0.0, 0.0, destination.a * (1.0 - source.a));
+    } else if (alpha_blend_mode == 3) { // csmAlphaBlendType_ConjointOver
+        parameter = vec3(min(source.a, destination.a), max(source.a - destination.a, 0.0), max(destination.a - source.a, 0.0));
+    } else if (alpha_blend_mode == 4) { // csmAlphaBlendType_DisjointOver
+        parameter = vec3(max(source.a + destination.a - 1.0, 0.0), min(source.a, 1.0 - destination.a), min(destination.a, 1.0 - source.a));
+    } else {
+        parameter = vec3(source.a * destination.a, source.a * (1.0 - destination.a), destination.a * (1.0 - source.a));
+    }
     return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
 }
-#elif ALPHA_BLEND_MODE == 1 // csmAlphaBlendType_Atop
-vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
-    vec3 parameter = vec3(source.a * destination.a, 0.0, destination.a * (1.0 - source.a));
-    return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
-}
-#elif ALPHA_BLEND_MODE == 2 // csmAlphaBlendType_Out
-vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
-    vec3 parameter = vec3(0.0, 0.0, destination.a * (1.0 - source.a));
-    return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
-}
-#elif ALPHA_BLEND_MODE == 3 // csmAlphaBlendType_ConjointOver
-vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
-    vec3 parameter = vec3(min(source.a, destination.a), max(source.a - destination.a, 0.0), max(destination.a - source.a, 0.0));
-    return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
-}
-#elif ALPHA_BLEND_MODE == 4 // csmAlphaBlendType_DisjointOver
-vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
-    vec3 parameter = vec3(max(source.a + destination.a - 1.0, 0.0), min(source.a, 1.0 - destination.a), min(destination.a, 1.0 - source.a));
-    return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
-}
-#else
-#error Unsupported ALPHA_BLEND_MODE.
-#endif
 #endif
 
 void fragment() {
@@ -303,18 +273,27 @@ instance uniform vec2 mask_size;
 
 void fragment() {
     vec2 position = VERTEX / mask_size;
-    float is_inside = step(layout_bounds.x, position.x) * step(layout_bounds.y, position.y)
-        * step(position.x, layout_bounds.z) * step(position.y, layout_bounds.w);
+    float is_inside = 
+        step(layout_bounds.x, position.x) * 
+        step(layout_bounds.y, position.y) *
+        step(position.x, layout_bounds.z) *
+        step(position.y, layout_bounds.w);
     float coverage = COLOR.a * is_inside;
     COLOR = vec4(vec3(1.0) - channel_flag.rgb * coverage, 1.0 - channel_flag.a * coverage);
 }
 )";
 
-constexpr int32_t COLOR_BLEND_COUNT = Live2D::Cubism::Core::csmColorBlendType_Color + 1;
-constexpr int32_t ALPHA_BLEND_COUNT = Live2D::Cubism::Core::csmAlphaBlendType_DisjointOver + 1;
+enum BlendMode : int32_t {
+	BLEND_MODE_MIX,
+	BLEND_MODE_ADD,
+	BLEND_MODE_MUL,
+	BLEND_MODE_CUSTOM,
+	BLEND_MODE_COUNT,
+};
+
 constexpr int32_t MASK_STATE_COUNT = 2; // Masked or not.
 
-constexpr int32_t BLEND_SHADER_COUNT = COLOR_BLEND_COUNT * ALPHA_BLEND_COUNT * MASK_STATE_COUNT;
+constexpr int32_t BLEND_SHADER_COUNT = BLEND_MODE_COUNT * MASK_STATE_COUNT;
 
 constexpr int32_t SETUP_MASK_SHADER_INDEX = BLEND_SHADER_COUNT;
 
@@ -322,15 +301,21 @@ constexpr int32_t SHADER_COUNT = SETUP_MASK_SHADER_INDEX + 1;
 
 std::array<Ref<Shader>, SHADER_COUNT> shaders;
 
-constexpr int32_t _get_blend_shader_index(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) noexcept {
-	return (p_color_blend * ALPHA_BLEND_COUNT + p_alpha_blend) * MASK_STATE_COUNT + (p_masked ? 1 : 0);
+constexpr int32_t _get_blend_mode(int32_t p_color_blend, int32_t p_alpha_blend) noexcept {
+	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
+		return BLEND_MODE_ADD;
+	}
+	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
+		return BLEND_MODE_MUL;
+	}
+	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_Normal && p_alpha_blend == Live2D::Cubism::Core::csmAlphaBlendType_Over) {
+		return BLEND_MODE_MIX;
+	}
+	return BLEND_MODE_CUSTOM;
 }
 
-constexpr bool _is_custom_blend(int32_t p_color_blend, int32_t p_alpha_blend) {
-	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible || p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
-		return false;
-	}
-	return !(p_color_blend == Live2D::Cubism::Core::csmColorBlendType_Normal && p_alpha_blend == Live2D::Cubism::Core::csmAlphaBlendType_Over);
+constexpr int32_t _get_blend_shader_index(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) noexcept {
+	return _get_blend_mode(p_color_blend, p_alpha_blend) * MASK_STATE_COUNT + (p_masked ? 1 : 0);
 }
 
 Ref<Shader> _make_shader(const String &p_code) {
@@ -349,15 +334,14 @@ Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool 
 
 	Ref<Shader> &shader = shaders[index];
 	if (shader.is_null()) {
+		const int32_t type = _get_blend_mode(p_color_blend, p_alpha_blend);
 		String defines;
-		if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
+		if (type == BLEND_MODE_ADD) {
 			defines = "#define GODOT_BLEND_ADD\n";
-		} else if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
+		} else if (type == BLEND_MODE_MUL) {
 			defines = "#define GODOT_BLEND_MULTIPLY\n";
-		} else if (_is_custom_blend(p_color_blend, p_alpha_blend)) {
+		} else if (type == BLEND_MODE_CUSTOM) {
 			defines = "#define CUSTOM_BLEND_MODE\n";
-			defines += "#define COLOR_BLEND_MODE " + String::num_int64(p_color_blend) + "\n";
-			defines += "#define ALPHA_BLEND_MODE " + String::num_int64(p_alpha_blend) + "\n";
 		}
 		if (p_masked) {
 			defines += "#define MASKED\n";
@@ -377,7 +361,7 @@ Ref<Shader> get_mask_shader() {
 }
 
 bool requires_screen_texture(int32_t p_color_blend, int32_t p_alpha_blend) {
-	return _is_custom_blend(p_color_blend, p_alpha_blend);
+	return _get_blend_mode(p_color_blend, p_alpha_blend) == BLEND_MODE_CUSTOM;
 }
 
 void release() {
