@@ -50,6 +50,16 @@ static String _get_rel_dir(const char *p_cstr) {
 	return s;
 }
 
+static void _set_viewport_update_mode(SubViewport *p_viewport, bool p_active) {
+	if (!p_viewport) {
+		return;
+	}
+	const SubViewport::UpdateMode mode = p_active ? SubViewport::UPDATE_ALWAYS : SubViewport::UPDATE_DISABLED;
+	if (p_viewport->get_update_mode() != mode) {
+		p_viewport->set_update_mode(mode);
+	}
+}
+
 static bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_groups, const String &p_part_id, int32_t *r_group_index = nullptr, int32_t *r_member_index = nullptr) {
 	for (int32_t gi = 0; gi < p_pose_groups.size(); ++gi) {
 		const PackedStringArray &g = p_pose_groups[gi];
@@ -143,23 +153,36 @@ void Live2DModelInstance::_notification(int p_what) {
 		case NOTIFICATION_PROCESS: {
 			ERR_BREAK(!user_model);
 
+			const bool viewport_active = is_visible_in_tree() && !Math::is_zero_approx(get_modulate().a);
+			_set_viewport_update_mode(blend_viewport, viewport_active && user_model->is_blend_mode_enabled());
+			_set_viewport_update_mode(mask_viewport, viewport_active);
+
 			const float delta = get_process_delta_time();
 			user_model->update(delta);
-
-			Csm::CubismMatrix44 mask_projection;
-			_update_projection(mask_projection);
-			user_model->update_masks(mask_projection);
-
-			queue_redraw();
-		} break;
-
-		case NOTIFICATION_DRAW: {
-			ERR_BREAK(!user_model);
 
 			Csm::CubismMatrix44 projection;
 			_update_projection(projection);
 
-			user_model->draw(projection);
+			user_model->set_mvp_matrix(projection);
+
+			user_model->update_masks();
+
+			user_model->pre_draw();
+			user_model->draw();
+
+			if (user_model->is_blend_mode_enabled()) {
+				_sync_blend_viewport_configs();
+
+				Transform2D local_to_viewport = get_local_to_viewport();
+				Rect2 viewport_visible_rect;
+				if (is_part_of_edited_scene()) {
+					viewport_visible_rect = get_viewport()->get_visible_rect();
+				} else {
+					viewport_visible_rect = get_viewport_transform().xform(get_viewport()->get_visible_rect());
+				}
+
+				user_model->post_draw(local_to_viewport, viewport_visible_rect);
+			}
 		} break;
 
 		default:
@@ -333,7 +356,7 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 }
 
 Size2 Live2DModelInstance::_get_screen_size() {
-	if (is_part_of_edited_scene()) {
+	if (is_part_of_edited_scene() || !is_inside_tree()) {
 #ifdef GDEXTENSION
 		return Size2(ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_width"), ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_height"));
 #elif defined(GODOT_MODULE)
@@ -364,6 +387,26 @@ void Live2DModelInstance::_update_projection(Csm::CubismMatrix44 &r_projection) 
 	r_projection.Scale(model_scale, model_scale);
 }
 
+void Live2DModelInstance::_sync_blend_viewport_configs() {
+	Viewport *viewport = get_viewport();
+
+	if (blend_viewport->get_msaa_2d() != viewport->get_msaa_2d()) {
+		blend_viewport->set_msaa_2d(viewport->get_msaa_2d());
+	}
+	if (blend_viewport->is_using_hdr_2d() != viewport->is_using_hdr_2d()) {
+		blend_viewport->set_use_hdr_2d(viewport->is_using_hdr_2d());
+	}
+	if (blend_viewport->is_snap_2d_transforms_to_pixel_enabled() != viewport->is_snap_2d_transforms_to_pixel_enabled()) {
+		blend_viewport->set_snap_2d_transforms_to_pixel(viewport->is_snap_2d_transforms_to_pixel_enabled());
+	}
+	if (blend_viewport->is_snap_2d_vertices_to_pixel_enabled() != viewport->is_snap_2d_vertices_to_pixel_enabled()) {
+		blend_viewport->set_snap_2d_vertices_to_pixel(viewport->is_snap_2d_vertices_to_pixel_enabled());
+	}
+	if (blend_viewport->get_default_canvas_item_texture_filter() != viewport->get_default_canvas_item_texture_filter()) {
+		blend_viewport->set_default_canvas_item_texture_filter(viewport->get_default_canvas_item_texture_filter());
+	}
+}
+
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!user_model);
 
@@ -382,6 +425,8 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!setting);
 
 	const String model_dir = path.get_base_dir();
+
+	user_model->delete_renderer();
 
 	_setup_moc_file(model_dir);
 	ERR_FAIL_COND(!user_model->get_model());
@@ -404,6 +449,8 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	render_context.base_rid = get_canvas_item();
 	render_context.mask_viewport_rid = mask_viewport->get_viewport_rid();
 	render_context.mask_container_rid = mask_container->get_canvas_item();
+	render_context.blend_viewport_rid = blend_viewport->get_viewport_rid();
+	render_context.blend_container_rid = blend_container->get_canvas_item();
 	for (const Ref<Texture2D> &tex : textures) {
 		render_context.texture_rids.push_back(tex->get_rid());
 	}
@@ -430,6 +477,17 @@ void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 
 Vector2i Live2DModelInstance::get_mask_size() const {
 	return mask_viewport->get_size();
+}
+
+Rect2 Live2DModelInstance::get_local_rect() const {
+	if (!user_model) {
+		return Rect2();
+	}
+	return user_model->get_local_rect();
+}
+
+Transform2D Live2DModelInstance::get_local_to_viewport() const {
+	return get_viewport_transform() * get_global_transform();
 }
 
 Ref<Live2DMocFile> Live2DModelInstance::get_moc_file() const {
@@ -547,6 +605,23 @@ Live2DModelInstance::Live2DModelInstance(bool p_is_importing) {
 	mask_container = memnew(Node2D);
 	mask_container->set_name("MaskCanvas");
 	mask_viewport->add_child(mask_container);
+
+	blend_viewport = memnew(SubViewport);
+	blend_viewport->set_name("Live2DBlendViewport");
+	blend_viewport->set_size(Vector2i(2, 2));
+	blend_viewport->set_update_mode(SubViewport::UPDATE_DISABLED);
+	blend_viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+	blend_viewport->set_transparent_background(true);
+	blend_viewport->set_disable_3d(true);
+
+	Ref<World2D> blend_world;
+	blend_world.instantiate();
+	blend_viewport->set_world_2d(blend_world);
+	add_child(blend_viewport, false, Node::INTERNAL_MODE_FRONT);
+
+	blend_container = memnew(Node2D);
+	blend_container->set_name("BlendCanvas");
+	blend_viewport->add_child(blend_container);
 }
 
 Live2DModelInstance::~Live2DModelInstance() {

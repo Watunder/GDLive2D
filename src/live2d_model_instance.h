@@ -31,6 +31,8 @@ private:
 	AnimationPlayer *animation_player = nullptr;
 	SubViewport *mask_viewport = nullptr;
 	Node2D *mask_container = nullptr;
+	SubViewport *blend_viewport = nullptr;
+	Node2D *blend_container = nullptr;
 
 	String model_entry_path;
 
@@ -53,6 +55,8 @@ private:
 	Size2 _get_screen_size();
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
 
+	void _sync_blend_viewport_configs();
+
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
@@ -69,6 +73,9 @@ public:
 
 	Ref<Live2DMocFile> get_moc_file() const;
 	TypedArray<Texture2D> get_textures() const;
+
+	Rect2 get_local_rect() const;
+	Transform2D get_local_to_viewport() const;
 
 	static Ref<PackedScene> create_packed_scene(const String &p_model_entry_path);
 

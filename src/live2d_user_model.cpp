@@ -25,7 +25,7 @@ Live2DUserModel::Live2DUserModel() {
 }
 
 Live2DUserModel::~Live2DUserModel() {
-	_delete_renderer();
+	delete_renderer();
 
 	if (setting_json) {
 		CSM_DELETE(setting_json);
@@ -101,7 +101,7 @@ void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 	model_user_data = Csm::CubismModelUserData::Create(p_buffer, p_size);
 }
 
-void Live2DUserModel::_delete_renderer() {
+void Live2DUserModel::delete_renderer() {
 	if (renderer) {
 		memdelete(renderer);
 		renderer = nullptr;
@@ -109,21 +109,22 @@ void Live2DUserModel::_delete_renderer() {
 }
 
 void Live2DUserModel::create_renderer(const Live2DRenderContext &p_context) {
-	if (renderer) {
-		_delete_renderer();
-	}
-
-	renderer = memnew(Live2DRenderer(p_context));
-	ERR_FAIL_COND(!renderer);
-
 	ERR_FAIL_COND(!model);
-	renderer->initialize(*model);
-	renderer->update_model(*model);
+
+	delete_renderer();
+
+	renderer = memnew(Live2DRenderer(p_context, *model));
+	ERR_FAIL_COND(!renderer);
 }
 
 void Live2DUserModel::update_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(!renderer);
 	renderer->update_mask_size(p_size);
+}
+
+bool Live2DUserModel::is_blend_mode_enabled() const {
+	ERR_FAIL_COND_V(!model, false);
+	return model->IsBlendModeEnabled();
 }
 
 Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
@@ -279,7 +280,7 @@ void Live2DUserModel::update(float p_delta_time) {
 	model->Update();
 }
 
-void Live2DUserModel::update_masks(Csm::CubismMatrix44 &p_matrix) {
+void Live2DUserModel::set_mvp_matrix(Csm::CubismMatrix44 &p_matrix) {
 	ERR_FAIL_COND(!model);
 	ERR_FAIL_COND(!renderer);
 
@@ -287,17 +288,37 @@ void Live2DUserModel::update_masks(Csm::CubismMatrix44 &p_matrix) {
 	mvp.MultiplyByMatrix(model_matrix);
 
 	renderer->set_mvp_matrix(&mvp);
-	renderer->update_masks(*model);
 }
 
-void Live2DUserModel::draw(Csm::CubismMatrix44 &p_matrix) {
+void Live2DUserModel::update_masks() {
 	ERR_FAIL_COND(!model);
 	ERR_FAIL_COND(!renderer);
 
-	p_matrix.MultiplyByMatrix(model_matrix);
+	renderer->update_masks(*model);
+}
 
-	renderer->set_mvp_matrix(&p_matrix);
+void Live2DUserModel::pre_draw() {
+	ERR_FAIL_COND(!renderer);
+	renderer->pre_draw();
+}
+
+void Live2DUserModel::draw() {
+	ERR_FAIL_COND(!model);
+	ERR_FAIL_COND(!renderer);
+
 	renderer->draw_model(*model);
+}
+
+void Live2DUserModel::post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect) {
+	ERR_FAIL_COND(!renderer);
+	renderer->post_draw(p_local_to_viewport, p_visible_rect);
+}
+
+Rect2 Live2DUserModel::get_local_rect() const {
+	if (!renderer) {
+		return Rect2();
+	}
+	return renderer->get_local_rect();
 }
 
 void Live2DUserModel::get_model_parameter_ids(PackedStringArray &r_parameter_ids) const {
