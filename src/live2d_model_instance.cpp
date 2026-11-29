@@ -3,6 +3,7 @@
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
@@ -15,6 +16,7 @@
 #include <godot_cpp/classes/world2d.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -183,6 +185,10 @@ void Live2DModelInstance::_notification(int p_what) {
 
 				user_model->post_draw(local_to_viewport, viewport_visible_rect);
 			}
+
+#if defined(DEBUG_ENABLED) && defined(GDEXTENSION)
+			_update_bounds_mesh();
+#endif
 		} break;
 
 		default:
@@ -350,9 +356,8 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	}
 
 	animation_player->add_animation_library(StringName(), library);
-	if (!default_animation_name.is_empty()) {
-		animation_player->set_autoplay(default_animation_name);
-	}
+	bool was_active = animation_player->is_active();
+	animation_player->set_active(was_active);
 }
 
 Size2 Live2DModelInstance::_get_screen_size() {
@@ -406,6 +411,67 @@ void Live2DModelInstance::_sync_blend_viewport_configs() {
 		blend_viewport->set_default_canvas_item_texture_filter(viewport->get_default_canvas_item_texture_filter());
 	}
 }
+
+#ifdef DEBUG_ENABLED
+#ifdef GDEXTENSION
+void Live2DModelInstance::_update_bounds_mesh() {
+	if (!Engine::get_singleton()->is_editor_hint()) {
+		return;
+	}
+
+	const Rect2 rect = get_local_rect();
+	if (rect == last_local_rect) {
+		return;
+	}
+	last_local_rect = rect;
+
+	if (!bounds_mesh.is_valid()) {
+		bounds_mesh.instantiate();
+		set_mesh(bounds_mesh);
+	}
+
+	bounds_mesh->clear_surfaces();
+	if (!rect.has_area()) {
+		return;
+	}
+
+	const Vector2 &pos = rect.position;
+	const Vector2 &size = rect.size;
+
+	PackedVector2Array vertices;
+	vertices.resize(6);
+	Vector2 *vtx_w = vertices.ptrw();
+	vtx_w[0] = pos;
+	vtx_w[1] = pos + Vector2(size.x, 0.0f);
+	vtx_w[2] = pos + size;
+	vtx_w[3] = pos;
+	vtx_w[4] = pos + size;
+	vtx_w[5] = pos + Vector2(0.0f, size.y);
+
+	PackedColorArray colors;
+	colors.resize(6);
+	Color *color_w = colors.ptrw();
+	for (int i = 0; i < 6; ++i) {
+		color_w[i] = Color(1.0f, 1.0f, 1.0f, 0.0f);
+	}
+
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = vertices;
+	arrays[Mesh::ARRAY_COLOR] = colors;
+
+	bounds_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+}
+#elif defined(GODOT_MODULE)
+Rect2 Live2DModelInstance::_edit_get_rect() const {
+	return get_local_rect();
+}
+
+bool Live2DModelInstance::_edit_use_rect() const {
+	return true;
+}
+#endif
+#endif
 
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!user_model);
@@ -581,6 +647,15 @@ void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
 	p_list->push_back(PropertyInfo(Variant::NIL, "PartOpacity", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_GROUP));
 	for (const String &part_id : part_ids) {
 		p_list->push_back(PropertyInfo(Variant::FLOAT, part_id, PROPERTY_HINT_RANGE, "0.0,1.0,0.001,or_less,or_greater"));
+	}
+}
+
+void Live2DModelInstance::_validate_property(PropertyInfo &p_property) const {
+	static const StringName mesh_name = "mesh";
+	static const StringName texture_name = "texture";
+
+	if (p_property.name == mesh_name || p_property.name == texture_name) {
+		p_property.usage = PROPERTY_USAGE_NONE;
 	}
 }
 

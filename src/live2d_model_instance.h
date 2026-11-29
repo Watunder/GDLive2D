@@ -2,6 +2,8 @@
 
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/animation_player.hpp>
+#include <godot_cpp/classes/array_mesh.hpp>
+#include <godot_cpp/classes/mesh_instance2d.hpp>
 #include <godot_cpp/classes/node2d.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/resource_format_loader.hpp>
@@ -12,9 +14,11 @@ using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "core/io/resource_loader.h"
 #include "core/variant/variant.h"
+#include "scene/2d/mesh_instance_2d.h"
 #include "scene/2d/node_2d.h"
 #include "scene/animation/animation_player.h"
 #include "scene/main/viewport.h"
+#include "scene/resources/mesh.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/texture.h"
 #endif
@@ -22,8 +26,8 @@ using namespace godot;
 #include "live2d_moc_file.h"
 #include "live2d_user_model.h"
 
-class Live2DModelInstance : public Node2D {
-	GDCLASS(Live2DModelInstance, Node2D);
+class Live2DModelInstance : public MeshInstance2D {
+	GDCLASS(Live2DModelInstance, MeshInstance2D);
 
 private:
 	Live2DUserModel *user_model = nullptr;
@@ -57,12 +61,25 @@ private:
 
 	void _sync_blend_viewport_configs();
 
+#ifdef DEBUG_ENABLED
+#ifdef GDEXTENSION
+	Ref<ArrayMesh> bounds_mesh;
+	Rect2 last_local_rect;
+
+	void _update_bounds_mesh();
+#elif defined(GODOT_MODULE)
+	virtual Rect2 _edit_get_rect() const override;
+	virtual bool _edit_use_rect() const override;
+#endif
+#endif
+
 protected:
 	void _notification(int p_what);
 	static void _bind_methods();
 	bool _set(const StringName &p_name, const Variant &p_value);
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
+	void _validate_property(PropertyInfo &p_property) const;
 
 public:
 	void set_model_entry(const String &p_model_entry_path);
