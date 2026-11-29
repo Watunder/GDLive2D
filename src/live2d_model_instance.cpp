@@ -478,7 +478,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 	String path = p_model_entry_path;
 	if (path.begins_with("uid://")) {
-		path = ResourceUID::uid_to_path(path);
+		path = ResourceUID::get_singleton()->get_id_path(ResourceUID::get_singleton()->text_to_id(path));
 	}
 	if (path == model_entry_path) {
 		return;
