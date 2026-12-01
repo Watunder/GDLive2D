@@ -102,21 +102,20 @@ static void _free_rid(const RID &p_rid) {
 #endif
 }
 
-Ref<ShaderMaterial> Live2DRenderer::_get_material(const Ref<Shader> &p_shader, bool p_masked) {
-	for (const SharedShaderMaterial &sm : shared_materials) {
-		if (sm.material->get_shader() == p_shader) {
-			return sm.material;
+Ref<ShaderMaterial> Live2DRenderer::_get_material(const Ref<Shader> &p_shader) {
+	for (const Ref<ShaderMaterial> &sm : shared_materials) {
+		if (sm->get_shader() == p_shader) {
+			return sm;
 		}
 	}
 
-	SharedShaderMaterial new_sm;
-	new_sm.material.instantiate();
-	new_sm.material->set_shader(p_shader);
-	new_sm.masked = p_masked;
+	Ref<ShaderMaterial> new_sm;
+	new_sm.instantiate();
+	new_sm->set_shader(p_shader);
 
 	shared_materials.push_back(new_sm);
 
-	return new_sm.material;
+	return new_sm;
 }
 
 bool Live2DRenderer::_has_mask_target() const {
@@ -156,7 +155,7 @@ void Live2DRenderer::_build_masks(Csm::CubismModel &p_model) {
 		return;
 	}
 
-	const Ref<ShaderMaterial> mask_material = _get_material(Live2DShaderLibrary::get_mask_shader(), false);
+	const Ref<ShaderMaterial> mask_material = _get_material(Live2DShaderLibrary::get_mask_shader());
 
 	const Csm::CubismVector2 mask_size = clipping_manager->GetClippingMaskBufferSize();
 
@@ -213,10 +212,8 @@ void Live2DRenderer::_update_mask_texture() {
 	}
 
 	mask_texture_rid = texture_rid;
-	for (const SharedShaderMaterial &sm : shared_materials) {
-		if (sm.masked) {
-			sm.material->set_shader_parameter("mask_texture", mask_texture_rid);
-		}
+	for (const Ref<ShaderMaterial> &m : masked_materials) {
+		m->set_shader_parameter("mask_texture", mask_texture_rid);
 	}
 }
 
@@ -356,7 +353,10 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 		const bool is_using_masking = mask_counts && mask_counts[di] > 0 && _has_mask_target();
 		const bool masked = is_using_masking && clipping_manager->get_context_for_drawable(di) != nullptr;
 
-		Ref<ShaderMaterial> material = _get_material(Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, masked), masked);
+		Ref<ShaderMaterial> material = _get_material(Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, masked));
+		if (masked && !masked_materials.has(material)) {
+			masked_materials.push_back(material);
+		}
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
 		if (Live2DShaderLibrary::requires_screen_texture(color_blend, alpha_blend)) {
@@ -524,6 +524,7 @@ Live2DRenderer::~Live2DRenderer() {
 	}
 
 	shared_materials.clear();
+	masked_materials.clear();
 
 	CSM_DELETE_SELF(Live2DClippingManager, clipping_manager);
 }

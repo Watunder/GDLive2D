@@ -103,13 +103,10 @@ private:
 	RID mask_background_rid;
 	RID mask_texture_rid;
 
-	struct SharedShaderMaterial {
-		Ref<ShaderMaterial> material;
-		bool masked = false;
-	};
-	Vector<SharedShaderMaterial> shared_materials;
+	Vector<Ref<ShaderMaterial>> shared_materials;
+	Vector<Ref<ShaderMaterial>> masked_materials;
 
-	Ref<ShaderMaterial> _get_material(const Ref<Shader> &p_shader, bool p_masked);
+	Ref<ShaderMaterial> _get_material(const Ref<Shader> &p_shader);
 
 	bool _has_mask_target() const;
 
