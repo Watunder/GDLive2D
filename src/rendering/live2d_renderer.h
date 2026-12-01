@@ -68,11 +68,19 @@ public:
 
 	struct DrawableRenderData {
 		int32_t drawable_index = -1;
+		int32_t draw_index = 0;
 		bool masked = false;
 
 		RID canvas_item_rid;
 		RID texture_rid;
 		RID mesh_rid;
+
+		bool operator<(const DrawableRenderData &p_other) const {
+			if (draw_index != p_other.draw_index) {
+				return draw_index < p_other.draw_index;
+			}
+			return drawable_index < p_other.drawable_index;
+		}
 	};
 
 	struct MaskSourceRenderData {
@@ -90,6 +98,7 @@ private:
 	PackedFloat32Array mvp_matrix;
 
 	Vector<DrawableRenderData> drawables;
+	Vector<int32_t> prev_render_orders;
 
 	Live2DClippingManager *clipping_manager = nullptr;
 	Vector<MaskSourceRenderData> mask_sources;
@@ -118,8 +127,9 @@ private:
 
 	void _release_drawables();
 	void _build_drawables(Csm::CubismModel &p_model);
+	void _update_render_order(Csm::CubismModel &p_model);
 
-	void _render_drawable(Csm::CubismModel &p_model, int32_t p_drawable_index);
+	void _render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable);
 
 public:
 	Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model, int32_t p_mask_viewport_count = 1);

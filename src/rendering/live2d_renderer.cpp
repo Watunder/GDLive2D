@@ -37,16 +37,6 @@ static void _encode_position(PackedByteArray &r_buffer, int32_t p_vertex_index, 
 #endif
 }
 
-static int32_t _get_draw_index(const Csm::CubismModel &p_model, int32_t p_drawable_index) {
-	const Csm::csmInt32 *render_order = p_model.GetRenderOrders();
-	const int32_t drawable_count = p_model.GetDrawableCount();
-	int32_t order = p_drawable_index;
-	if (render_order && p_drawable_index >= 0 && p_drawable_index < drawable_count) {
-		order = render_order[p_drawable_index];
-	}
-	return MAX(order, 0);
-}
-
 static Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32_t p_drawable_index) {
 	const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(p_drawable_index);
 	const Csm::csmInt32 icount = p_model.GetDrawableVertexIndexCount(p_drawable_index);
@@ -300,6 +290,7 @@ void Live2DRenderer::_release_drawables() {
 		}
 	}
 	drawables.clear();
+	prev_render_orders.clear();
 }
 
 void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
@@ -319,6 +310,8 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 	const RID drawable_parent_rid = blend_target ? blend_target->get_drawable_parent_rid() : model_output_rid;
 
 	const Csm::csmInt32 *mask_counts = p_model.GetDrawableMaskCounts();
+	const Csm::csmInt32 *render_orders = p_model.GetRenderOrders();
+	ERR_FAIL_COND(!render_orders);
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 
@@ -334,7 +327,7 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 		RID canvas_item_rid = rs->canvas_item_create();
 		rs->canvas_item_set_parent(canvas_item_rid, drawable_parent_rid);
 
-		const int32_t draw_index = _get_draw_index(p_model, di);
+		const int32_t draw_index = MAX(render_orders[di], 0);
 		rs->canvas_item_set_draw_index(canvas_item_rid, draw_index);
 
 		const Csm::csmBlendMode blend_mode = p_model.GetDrawableBlendModeType(di);
@@ -367,20 +360,54 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 
 		DrawableRenderData data;
 		data.drawable_index = di;
+		data.draw_index = draw_index;
 		data.masked = masked;
 		data.canvas_item_rid = canvas_item_rid;
 		data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(di));
 		data.mesh_rid = mesh_rid;
 		drawables.write[di] = data;
 	}
+
+	drawables.sort();
+
+	prev_render_orders.resize(drawable_count);
+	memcpy(prev_render_orders.ptrw(), render_orders, drawable_count * sizeof(int32_t));
 }
 
-void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, int32_t drawable_index) {
-	if (drawable_index < 0 || drawable_index >= drawables.size()) {
+void Live2DRenderer::_update_render_order(Csm::CubismModel &p_model) {
+	if (drawables.is_empty()) {
 		return;
 	}
 
-	const DrawableRenderData &d = drawables.get(drawable_index);
+	const Csm::csmInt32 *render_orders = p_model.GetRenderOrders();
+	ERR_FAIL_COND(!render_orders);
+
+	const int32_t count = p_model.GetDrawableCount();
+	bool changed = prev_render_orders.size() != count;
+	if (!changed) {
+		changed = memcmp(render_orders, prev_render_orders.ptr(), count * sizeof(int32_t)) != 0;
+	}
+	if (!changed) {
+		return;
+	}
+
+	RenderingServer *rs = RenderingServer::get_singleton();
+	for (int32_t i = 0; i < drawables.size(); ++i) {
+		DrawableRenderData &d = drawables.write[i];
+		if (d.drawable_index < 0 || d.drawable_index >= count || !d.canvas_item_rid.is_valid()) {
+			continue;
+		}
+		d.draw_index = MAX(render_orders[d.drawable_index], 0);
+		rs->canvas_item_set_draw_index(d.canvas_item_rid, d.draw_index);
+	}
+	drawables.sort();
+
+	prev_render_orders.resize(count);
+	memcpy(prev_render_orders.ptrw(), render_orders, count * sizeof(int32_t));
+}
+
+void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable) {
+	const DrawableRenderData &d = p_drawable;
 	const RID ci = d.canvas_item_rid;
 	if (!d.mesh_rid.is_valid() || !ci.is_valid()) {
 		return;
@@ -565,8 +592,9 @@ void Live2DRenderer::pre_draw() {
 }
 
 void Live2DRenderer::draw_model(Csm::CubismModel &p_model) {
+	_update_render_order(p_model);
 	for (int32_t i = 0; i < drawables.size(); ++i) {
-		_render_drawable(p_model, i);
+		_render_drawable(p_model, drawables[i]);
 	}
 }
 
