@@ -303,8 +303,6 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	Ref<AnimationLibrary> library;
 	library.instantiate();
 
-	String default_animation_name;
-
 	for (Csm::csmInt32 i = 0; i < setting->GetMotionGroupCount(); ++i) {
 		const Csm::csmChar *group = setting->GetMotionGroupName(i);
 		const String group_name = String::utf8(group);
@@ -324,10 +322,6 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 				continue;
 			}
 			library->add_animation(animation_name, motion);
-
-			if (default_animation_name.is_empty() || animation_name.begins_with("idle_")) {
-				default_animation_name = animation_name;
-			}
 		}
 	}
 
@@ -358,6 +352,7 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	animation_player->add_animation_library(StringName(), library);
 	bool was_active = animation_player->is_active();
 	animation_player->set_active(was_active);
+	animation_player->set_autoplay(String());
 }
 
 Size2 Live2DModelInstance::_get_screen_size() {
