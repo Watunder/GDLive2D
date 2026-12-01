@@ -26,10 +26,17 @@ CUBISM_FRAMEWORK_EXCLUDE_FILES = (
     # "CubismRenderer.cpp",
 )
 
+# Make godot-cpp scons happy
+custom_arguments = {}
+for opt in get_opts():
+    if opt in ARGUMENTS:
+        custom_arguments[opt] = ARGUMENTS.pop(opt)
+
 env = SConscript("lib/godot-cpp/SConstruct").Clone()
 
+ARGUMENTS.update(custom_arguments)
 opts = Variables([], ARGUMENTS)
-for opt in get_opts(env["platform"]):
+for opt in get_opts():
     opts.Add(opt)
 opts.Update(env)
 

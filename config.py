@@ -66,7 +66,7 @@ def can_build(env, platform):
         return False
 
 
-def get_opts(platform):
+def get_opts(platform=None):
     return [
         ("cubism_sdk", "Path to the Cubism SDK"),
     ]
