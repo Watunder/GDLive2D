@@ -427,6 +427,12 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 		return;
 	}
 
+	const float opacity = p_model.GetDrawableOpacity(di) * p_model.GetModelOpacity();
+	if (opacity <= 0.0f) {
+		rs->canvas_item_set_visible(ci, false);
+		return;
+	}
+
 	const Csm::csmFloat32 *cubism_vertices = p_model.GetDrawableVertices(di);
 	if (!cubism_vertices) {
 		return;
@@ -508,7 +514,6 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 		rs->canvas_item_set_instance_shader_parameter(ci, "clip_row1", Vector4(clip[1], clip[5], clip[9], clip[13]));
 	}
 
-	const float opacity = p_model.GetDrawableOpacity(di) * p_model.GetModelOpacity();
 	rs->canvas_item_set_modulate(ci, Color(1, 1, 1, CLAMP(opacity, 0.0f, 1.0f)));
 }
 
