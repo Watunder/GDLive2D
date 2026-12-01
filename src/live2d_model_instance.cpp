@@ -162,19 +162,26 @@ void Live2DModelInstance::_notification(int p_what) {
 			const float delta = get_process_delta_time();
 			user_model->update(delta);
 
+			user_model->update_masks();
+
+			if (user_model->is_blend_mode_enabled()) {
+				_sync_blend_viewport_configs();
+			}
+
+			queue_redraw();
+		} break;
+
+		case NOTIFICATION_DRAW: {
+			ERR_BREAK(!user_model);
+
 			Csm::CubismMatrix44 projection;
 			_update_projection(projection);
-
 			user_model->set_mvp_matrix(projection);
-
-			user_model->update_masks();
 
 			user_model->pre_draw();
 			user_model->draw();
 
 			if (user_model->is_blend_mode_enabled()) {
-				_sync_blend_viewport_configs();
-
 				Transform2D local_to_viewport = get_local_to_viewport();
 				Rect2 viewport_visible_rect;
 				if (is_part_of_edited_scene()) {
@@ -410,7 +417,7 @@ void Live2DModelInstance::_sync_blend_viewport_configs() {
 #ifdef DEBUG_ENABLED
 #ifdef GDEXTENSION
 void Live2DModelInstance::_update_bounds_mesh() {
-	if (!Engine::get_singleton()->is_editor_hint()) {
+	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_embedded_in_editor()) {
 		return;
 	}
 
