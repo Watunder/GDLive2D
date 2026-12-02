@@ -122,6 +122,11 @@ void Live2DUserModel::update_mask_size(const Vector2i &p_size) {
 	renderer->update_mask_size(p_size);
 }
 
+bool Live2DUserModel::is_using_masking() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking;
+}
+
 bool Live2DUserModel::is_blend_mode_enabled() const {
 	ERR_FAIL_COND_V(!model, false);
 	return model->IsBlendModeEnabled();
@@ -180,6 +185,8 @@ void Live2DUserModel::load_model_from_moc3(const PackedByteArray &p_moc_data) {
 	canvas_info.size_in_pixels = Vector2(tmp_size_in_pixels.X, tmp_size_in_pixels.Y);
 	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
 	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
+
+	using_masking = model->IsUsingMasking();
 }
 
 Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {

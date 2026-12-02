@@ -12,17 +12,15 @@ using namespace godot;
 Live2DBlendTarget::Live2DBlendTarget(const Live2DRenderContext &p_context, const RID &p_output_rid) :
 		blend_viewport_rid(p_context.blend_viewport_rid),
 		blend_container_rid(p_context.blend_container_rid),
-		output_rid(p_output_rid) {
-}
-
-bool Live2DBlendTarget::_has_target() const {
-	ERR_FAIL_COND_V(!blend_viewport_rid.is_valid(), false);
-	ERR_FAIL_COND_V(!blend_container_rid.is_valid(), false);
-	return true;
+		output_rid(p_output_rid),
+		blend_target_valid(blend_viewport_rid.is_valid() && blend_container_rid.is_valid()) {
+	if (!blend_target_valid) {
+		ERR_PRINT_ED("[GDLive2D] Blend viewport is not configured; custom blending will be skipped.");
+	}
 }
 
 void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const Rect2 &p_local_rect) {
-	if (!_has_target()) {
+	if (!blend_target_valid) {
 		return;
 	}
 

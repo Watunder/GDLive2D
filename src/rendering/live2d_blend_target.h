@@ -15,7 +15,7 @@ private:
 	const RID blend_container_rid;
 	const RID output_rid;
 
-	bool _has_target() const;
+	const bool blend_target_valid;
 
 public:
 	Live2DBlendTarget(const Live2DRenderContext &p_context, const RID &p_output_rid);

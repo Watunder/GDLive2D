@@ -44,6 +44,8 @@ private:
 
 	CanvasInfo canvas_info;
 
+	bool using_masking = false;
+
 	Csm::CubismMoc *moc = nullptr;
 	Csm::CubismModel *model = nullptr;
 
@@ -80,6 +82,7 @@ public:
 
 	void update_mask_size(const Vector2i &p_size);
 
+	bool is_using_masking() const;
 	bool is_blend_mode_enabled() const;
 
 	Csm::CubismModelSettingJson *get_setting_json() const;

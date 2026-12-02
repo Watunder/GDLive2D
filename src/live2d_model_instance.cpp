@@ -156,17 +156,20 @@ void Live2DModelInstance::_notification(int p_what) {
 			ERR_BREAK(!user_model);
 
 			const bool viewport_active = is_visible_in_tree() && !Math::is_zero_approx(get_modulate().a);
-			_set_viewport_update_mode(blend_viewport, viewport_active && user_model->is_blend_mode_enabled());
-			_set_viewport_update_mode(mask_viewport, viewport_active);
+			if (user_model->is_blend_mode_enabled()) {
+				_sync_blend_viewport_configs();
+				_set_viewport_update_mode(blend_viewport, viewport_active);
+			}
+			if (user_model->is_using_masking()) {
+				for (int32_t i = 0; i < mask_viewports.size(); ++i) {
+					_set_viewport_update_mode(mask_viewports[i], viewport_active);
+				}
+			}
 
 			const float delta = get_process_delta_time();
 			user_model->update(delta);
 
 			user_model->update_masks();
-
-			if (user_model->is_blend_mode_enabled()) {
-				_sync_blend_viewport_configs();
-			}
 
 			queue_redraw();
 		} break;
@@ -394,6 +397,47 @@ void Live2DModelInstance::_update_projection(Csm::CubismMatrix44 &r_projection) 
 	r_projection.Scale(model_scale, model_scale);
 }
 
+void Live2DModelInstance::_create_mask_viewports() {
+	SubViewport *viewport = memnew(SubViewport);
+	viewport->set_name(vformat("Live2DMaskViewport%d", mask_viewports.size()));
+	viewport->set_size(Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE));
+	viewport->set_update_mode(SubViewport::UPDATE_DISABLED);
+	viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+	viewport->set_transparent_background(true);
+	viewport->set_disable_3d(true);
+
+	Ref<World2D> world;
+	world.instantiate();
+	viewport->set_world_2d(world);
+	add_child(viewport, false, Node::INTERNAL_MODE_FRONT);
+
+	Node2D *container = memnew(Node2D);
+	container->set_name(vformat("MaskCanvas%d", mask_viewports.size()));
+	viewport->add_child(container);
+
+	mask_viewports.push_back(viewport);
+	mask_containers.push_back(container);
+}
+
+void Live2DModelInstance::_create_renderer() {
+	ERR_FAIL_COND(!user_model);
+
+	Live2DRenderContext render_context;
+	render_context.base_rid = get_canvas_item();
+	for (int32_t i = 0; i < mask_viewports.size(); ++i) {
+		render_context.mask_viewport_rids.push_back(mask_viewports[i]->get_viewport_rid());
+		render_context.mask_container_rids.push_back(mask_containers[i]->get_canvas_item());
+	}
+	render_context.blend_viewport_rid = blend_viewport->get_viewport_rid();
+	render_context.blend_container_rid = blend_container->get_canvas_item();
+	for (const Ref<Texture2D> &tex : textures) {
+		render_context.texture_rids.push_back(tex->get_rid());
+	}
+
+	user_model->create_renderer(render_context);
+	user_model->update_mask_size(get_mask_size());
+}
+
 void Live2DModelInstance::_sync_blend_viewport_configs() {
 	Viewport *viewport = get_viewport();
 
@@ -513,18 +557,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 	_update_model_properties();
 
-	Live2DRenderContext render_context;
-	render_context.base_rid = get_canvas_item();
-	render_context.mask_viewport_rid = mask_viewport->get_viewport_rid();
-	render_context.mask_container_rid = mask_container->get_canvas_item();
-	render_context.blend_viewport_rid = blend_viewport->get_viewport_rid();
-	render_context.blend_container_rid = blend_container->get_canvas_item();
-	for (const Ref<Texture2D> &tex : textures) {
-		render_context.texture_rids.push_back(tex->get_rid());
-	}
-
-	user_model->create_renderer(render_context);
-	user_model->update_mask_size(mask_viewport->get_size());
+	_create_renderer();
 
 	set_process(true);
 
@@ -537,14 +570,19 @@ String Live2DModelInstance::get_model_entry() const {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
-	mask_viewport->set_size(p_size);
+	for (int32_t i = 0; i < mask_viewports.size(); ++i) {
+		mask_viewports[i]->set_size(p_size);
+	}
 
 	ERR_FAIL_COND(!user_model);
 	user_model->update_mask_size(p_size);
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
-	return mask_viewport->get_size();
+	if (mask_viewports.is_empty()) {
+		return Vector2i();
+	}
+	return mask_viewports[0]->get_size();
 }
 
 Rect2 Live2DModelInstance::get_local_rect() const {
@@ -666,22 +704,7 @@ Live2DModelInstance::Live2DModelInstance(bool p_is_importing) {
 
 	user_model = memnew(Live2DUserModel);
 
-	mask_viewport = memnew(SubViewport);
-	mask_viewport->set_name("Live2DMaskViewport");
-	mask_viewport->set_size(Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE));
-	mask_viewport->set_update_mode(SubViewport::UPDATE_ALWAYS);
-	mask_viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
-	mask_viewport->set_transparent_background(false);
-	mask_viewport->set_disable_3d(true);
-
-	Ref<World2D> mask_world;
-	mask_world.instantiate();
-	mask_viewport->set_world_2d(mask_world);
-	add_child(mask_viewport, false, Node::INTERNAL_MODE_FRONT);
-
-	mask_container = memnew(Node2D);
-	mask_container->set_name("MaskCanvas");
-	mask_viewport->add_child(mask_container);
+	_create_mask_viewports();
 
 	blend_viewport = memnew(SubViewport);
 	blend_viewport->set_name("Live2DBlendViewport");

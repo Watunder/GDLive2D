@@ -33,8 +33,8 @@ private:
 	Live2DUserModel *user_model = nullptr;
 
 	AnimationPlayer *animation_player = nullptr;
-	SubViewport *mask_viewport = nullptr;
-	Node2D *mask_container = nullptr;
+	Vector<SubViewport *> mask_viewports;
+	Vector<Node2D *> mask_containers;
 	SubViewport *blend_viewport = nullptr;
 	Node2D *blend_container = nullptr;
 
@@ -58,6 +58,9 @@ private:
 
 	Size2 _get_screen_size();
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
+
+	void _create_mask_viewports();
+	void _create_renderer();
 
 	void _sync_blend_viewport_configs();
 
