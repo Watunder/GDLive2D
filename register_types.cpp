@@ -46,6 +46,8 @@ static Ref<ResourceFormatLoaderLive2DExpression> resource_format_loader_live2d_e
 
 void initialize_live2d_module(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		Live2DShaderLibrary::prepare();
+
 #ifdef DEBUG_ENABLED
 		_cubism_option.LoggingLevel = _cubism_option.LogLevel_Verbose;
 #else

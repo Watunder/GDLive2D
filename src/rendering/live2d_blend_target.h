@@ -20,7 +20,7 @@ private:
 public:
 	Live2DBlendTarget(const Live2DRenderContext &p_context, const RID &p_output_rid);
 
-	RID get_drawable_parent_rid() const { return blend_container_rid; }
+	RID get_container_rid() const { return blend_container_rid; }
 
 	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const Rect2 &p_local_rect);
 };

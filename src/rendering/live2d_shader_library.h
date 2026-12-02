@@ -13,7 +13,11 @@ Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool 
 
 Ref<Shader> get_mask_shader();
 
-bool requires_screen_texture(int32_t p_color_blend, int32_t p_alpha_blend);
+bool requires_backbuffer(const Ref<Shader> &p_shader);
+
+bool is_masked(const Ref<Shader> &p_shader);
+
+void prepare();
 
 void release();
 

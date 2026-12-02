@@ -1,13 +1,13 @@
 #include "live2d_blend_target.h"
 
-#include "live2d_renderer.h"
-
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/rendering_server.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "servers/rendering_server.h"
 #endif
+
+#include "live2d_renderer.h"
 
 Live2DBlendTarget::Live2DBlendTarget(const Live2DRenderContext &p_context, const RID &p_output_rid) :
 		blend_viewport_rid(p_context.blend_viewport_rid),

@@ -5,7 +5,6 @@
 #include <godot_cpp/classes/rendering_server.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
-#include "core/io/marshalls.h"
 #include "scene/resources/mesh.h"
 #include "servers/rendering_server.h"
 #endif
@@ -17,27 +16,34 @@ using namespace godot;
 #include <Rendering/CubismRenderer.hpp>
 
 #include <Rendering/CubismClippingManager.tpp>
+#include <cstring>
 
 // Stub implementation
 void Csm::Rendering::CubismRenderer::StaticRelease() {}
 
 using DrawableObjectType = Csm::Rendering::CubismRenderer::DrawableObjectType;
 
-static void _encode_position(PackedByteArray &r_buffer, int32_t p_vertex_index, float p_x, float p_y) {
-	const int32_t offset = p_vertex_index * 12;
-#ifdef GDEXTENSION
-	r_buffer.encode_float(offset, p_x);
-	r_buffer.encode_float(offset + 4, p_y);
-	r_buffer.encode_float(offset + 8, 0.0f);
-#elif defined(GODOT_MODULE)
-	uint8_t *w = r_buffer.ptrw();
-	encode_float(p_x, &w[offset]);
-	encode_float(p_y, &w[offset + 4]);
-	encode_float(0.0f, &w[offset + 8]);
-#endif
+namespace {
+
+// ARRAY_VERTEX
+struct Vertex {
+	float x;
+	float y;
+	float z;
+};
+static_assert(sizeof(Vertex) == 12, "Vertex layout changed");
+
+void _encode_vertex_buffer(PackedByteArray &r_buffer, int32_t p_vertex_index, float p_x, float p_y) {
+	const Vertex vertex = {
+		p_x,
+		p_y,
+		0.0f,
+	};
+	memcpy(r_buffer.ptrw() + p_vertex_index * sizeof(Vertex), &vertex, sizeof(vertex));
 }
 
-static Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32_t p_drawable_index) {
+// ARRAY_VERTEX / ARRAY_TEX_UV / ARRAY_INDEX
+Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32_t p_drawable_index) {
 	const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(p_drawable_index);
 	const Csm::csmInt32 icount = p_model.GetDrawableVertexIndexCount(p_drawable_index);
 	const Csm::csmUint16 *vertex_indices = p_model.GetDrawableVertexIndices(p_drawable_index);
@@ -48,23 +54,13 @@ static Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32
 
 	PackedVector3Array vertices;
 	vertices.resize(vcount);
-	Vector3 *vtx_w = vertices.ptrw();
-	for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
-		vtx_w[vi] = Vector3(0, 0, 0);
-	}
+	vertices.fill(Vector3());
 
 	PackedVector2Array uvs;
 	uvs.resize(vcount);
 	Vector2 *uv_w = uvs.ptrw();
 	for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
 		uv_w[vi] = Vector2(vertex_uvs[vi].X, 1.0f - vertex_uvs[vi].Y);
-	}
-
-	PackedColorArray colors;
-	colors.resize(vcount);
-	Color *col_w = colors.ptrw();
-	for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
-		col_w[vi] = Color(1, 1, 1, 1);
 	}
 
 	PackedInt32Array indices;
@@ -78,13 +74,26 @@ static Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32
 	arrays.resize(Mesh::ARRAY_MAX);
 	arrays[Mesh::ARRAY_VERTEX] = vertices;
 	arrays[Mesh::ARRAY_TEX_UV] = uvs;
-	arrays[Mesh::ARRAY_COLOR] = colors;
 	arrays[Mesh::ARRAY_INDEX] = indices;
 
 	return arrays;
 }
 
-static void _free_rid(const RID &p_rid) {
+bool _is_mask_target_valid(const Live2DRenderContext &p_context) {
+	const int32_t viewport_count = p_context.mask_viewport_rids.size();
+	if (viewport_count <= 0 || p_context.mask_container_rids.size() != viewport_count) {
+		return false;
+	}
+
+	for (int32_t i = 0; i < viewport_count; ++i) {
+		if (!p_context.mask_viewport_rids[i].is_valid() || !p_context.mask_container_rids[i].is_valid()) {
+			return false;
+		}
+	}
+	return true;
+}
+
+void _free_rid(const RID &p_rid) {
 #ifdef GDEXTENSION
 	RenderingServer::get_singleton()->free_rid(p_rid);
 #elif defined(GODOT_MODULE)
@@ -92,48 +101,30 @@ static void _free_rid(const RID &p_rid) {
 #endif
 }
 
-Ref<ShaderMaterial> Live2DRenderer::_get_material(const Ref<Shader> &p_shader) {
-	for (const Ref<ShaderMaterial> &sm : shared_materials) {
-		if (sm->get_shader() == p_shader) {
-			return sm;
-		}
-	}
-
-	Ref<ShaderMaterial> new_sm;
-	new_sm.instantiate();
-	new_sm->set_shader(p_shader);
-
-	shared_materials.push_back(new_sm);
-
-	return new_sm;
-}
-
-bool Live2DRenderer::_has_mask_target() const {
-	ERR_FAIL_COND_V(!render_context.mask_viewport_rid.is_valid(), false);
-	ERR_FAIL_COND_V(!render_context.mask_container_rid.is_valid(), false);
-	return true;
-}
+} // namespace
 
 void Live2DRenderer::_release_masks() {
-	for (int32_t i = 0; i < mask_sources.size(); ++i) {
-		MaskSourceRenderData &source = mask_sources.write[i];
-		if (source.canvas_item_rid.is_valid()) {
-			_free_rid(source.canvas_item_rid);
-			source.canvas_item_rid = RID();
-		}
-		if (source.mesh_rid.is_valid()) {
-			_free_rid(source.mesh_rid);
-			source.mesh_rid = RID();
+	for (ClippingHolder &holder : clipping_holders) {
+		for (MaskSourceRenderData &source : holder.sources) {
+			if (source.canvas_item_rid.is_valid()) {
+				_free_rid(source.canvas_item_rid);
+				source.canvas_item_rid = RID();
+			}
+			if (source.mesh_rid.is_valid()) {
+				_free_rid(source.mesh_rid);
+				source.mesh_rid = RID();
+			}
 		}
 	}
-	mask_sources.clear();
+	clipping_holders.clear();
 
-	if (mask_background_rid.is_valid()) {
-		_free_rid(mask_background_rid);
-		mask_background_rid = RID();
+	for (int32_t i = 0; i < mask_background_rids.size(); ++i) {
+		if (mask_background_rids[i].is_valid()) {
+			_free_rid(mask_background_rids[i]);
+		}
 	}
-
-	mask_texture_rid = RID();
+	mask_background_rids.clear();
+	mask_texture_rids.clear();
 }
 
 void Live2DRenderer::_build_masks(Csm::CubismModel &p_model) {
@@ -141,25 +132,38 @@ void Live2DRenderer::_build_masks(Csm::CubismModel &p_model) {
 
 	ERR_FAIL_COND(!clipping_manager);
 
-	if (!_has_mask_target()) {
+	if (!mask_target_valid) {
 		return;
 	}
 
-	const Ref<ShaderMaterial> mask_material = _get_material(Live2DShaderLibrary::get_mask_shader());
+	const Ref<Shader> mask_shader = Live2DShaderLibrary::get_mask_shader();
+	ERR_FAIL_COND(!mask_shader.is_valid());
 
 	const Csm::CubismVector2 mask_size = clipping_manager->GetClippingMaskBufferSize();
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 
-	mask_background_rid = rs->canvas_item_create();
-	rs->canvas_item_set_parent(mask_background_rid, render_context.mask_container_rid);
-	rs->canvas_item_set_draw_index(mask_background_rid, 0);
-	rs->canvas_item_add_rect(mask_background_rid, Rect2(0, 0, mask_size.X, mask_size.Y), Color(1, 1, 1, 1));
+	mask_background_rids.resize(mask_viewport_count);
+	for (int32_t i = 0; i < mask_viewport_count; ++i) {
+		const RID background_rid = rs->canvas_item_create();
+		rs->canvas_item_set_parent(background_rid, render_context.mask_container_rids[i]);
+		rs->canvas_item_add_rect(background_rid, Rect2(0, 0, mask_size.X, mask_size.Y), Color(1, 1, 1, 1));
+		mask_background_rids.write[i] = background_rid;
+	}
 
 	const int32_t context_count = clipping_manager->get_mask_context_count();
-	int32_t draw_index = 1;
+	clipping_holders.resize(context_count);
+
 	for (int32_t ci = 0; ci < context_count; ++ci) {
+		ClippingHolder &holder = clipping_holders.write[ci];
+		holder.material.instantiate();
+		holder.material->set_shader(mask_shader);
+		holder.material->set_shader_parameter("mask_size", Vector2(mask_size.X, mask_size.Y));
+
 		Live2DClippingContext *context = clipping_manager->get_mask_context(ci);
+		const int32_t mask_viewport_index = CLAMP(context->_bufferIndex, 0, mask_viewport_count - 1);
+		holder.mask_viewport_index = mask_viewport_index;
+
 		for (Csm::csmInt32 k = 0; k < context->_clippingIdCount; ++k) {
 			const int32_t source_index = context->_clippingIdList[k];
 			if (source_index < 0 || source_index >= p_model.GetDrawableCount()) {
@@ -172,43 +176,75 @@ void Live2DRenderer::_build_masks(Csm::CubismModel &p_model) {
 			}
 
 			RID mesh_rid = rs->mesh_create();
-			rs->mesh_add_surface_from_arrays(mesh_rid, RenderingServer::PRIMITIVE_TRIANGLES, mesh_arrays);
+			uint64_t surface_format = Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE; // GL_DYNAMIC_DRAW
+			rs->mesh_add_surface_from_arrays(mesh_rid, RenderingServer::PRIMITIVE_TRIANGLES, mesh_arrays, Array(), Dictionary(), surface_format);
 
 			RID canvas_item_rid = rs->canvas_item_create();
-			rs->canvas_item_set_parent(canvas_item_rid, render_context.mask_container_rid);
-			rs->canvas_item_set_draw_index(canvas_item_rid, draw_index++);
-			rs->canvas_item_set_material(canvas_item_rid, mask_material->get_rid());
+			rs->canvas_item_set_parent(canvas_item_rid, mask_background_rids[mask_viewport_index]);
+			rs->canvas_item_set_material(canvas_item_rid, holder.material->get_rid());
 
 			MaskSourceRenderData data;
-			data.context_index = ci;
 			data.drawable_index = source_index;
 			data.canvas_item_rid = canvas_item_rid;
 			data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(source_index));
 			data.mesh_rid = mesh_rid;
-			mask_sources.push_back(data);
+			holder.sources.push_back(data);
 		}
 	}
 }
 
 void Live2DRenderer::_update_mask_texture() {
-	if (!_has_mask_target()) {
+	ERR_FAIL_COND(!clipping_manager);
+
+	if (!mask_target_valid) {
 		return;
 	}
 
 	RenderingServer *rs = RenderingServer::get_singleton();
-	const RID texture_rid = rs->viewport_get_texture(render_context.mask_viewport_rid);
-	if (!texture_rid.is_valid() || texture_rid == mask_texture_rid) {
+
+	mask_texture_rids.resize(mask_viewport_count);
+	bool changed = false;
+	for (int32_t i = 0; i < mask_viewport_count; ++i) {
+		const RID texture_rid = rs->viewport_get_texture(render_context.mask_viewport_rids[i]);
+		if (texture_rid.is_valid() && texture_rid != mask_texture_rids[i]) {
+			mask_texture_rids.write[i] = texture_rid;
+			changed = true;
+		}
+	}
+
+	if (!changed) {
 		return;
 	}
 
-	mask_texture_rid = texture_rid;
-	for (const Ref<ShaderMaterial> &m : masked_materials) {
-		m->set_shader_parameter("mask_texture", mask_texture_rid);
+	if (clipping_holders.size() != clipping_manager->get_mask_context_count()) {
+		return;
+	}
+
+	for (int32_t i = 0; i < clipping_holders.size(); ++i) {
+		const ClippingHolder &holder = clipping_holders[i];
+		if (holder.mask_viewport_index < 0 || holder.mask_viewport_index >= mask_viewport_count) {
+			continue;
+		}
+
+		const RID texture_rid = mask_texture_rids[holder.mask_viewport_index];
+		if (!texture_rid.is_valid()) {
+			continue;
+		}
+
+		for (const Ref<ShaderMaterial> &material : holder.drawable_materials) {
+			if (material.is_valid()) {
+				material->set_shader_parameter("mask_texture", texture_rid);
+			}
+		}
 	}
 }
 
 void Live2DRenderer::_update_mask_sources(Csm::CubismModel &p_model) {
 	ERR_FAIL_COND(!clipping_manager);
+
+	if (!mask_target_valid) {
+		return;
+	}
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 
@@ -222,9 +258,16 @@ void Live2DRenderer::_update_mask_sources(Csm::CubismModel &p_model) {
 		}
 	}
 
+	if (clipping_holders.size() != context_count) {
+		return;
+	}
+
 	if (using_count <= 0) {
-		for (int32_t i = 0; i < mask_sources.size(); ++i) {
-			rs->canvas_item_set_visible(mask_sources[i].canvas_item_rid, false);
+		for (int32_t ci = 0; ci < context_count; ++ci) {
+			ClippingHolder &holder = clipping_holders.write[ci];
+			for (MaskSourceRenderData &source : holder.sources) {
+				rs->canvas_item_set_visible(source.canvas_item_rid, false);
+			}
 		}
 		return;
 	}
@@ -233,53 +276,55 @@ void Live2DRenderer::_update_mask_sources(Csm::CubismModel &p_model) {
 
 	const Csm::CubismVector2 mask_size = clipping_manager->GetClippingMaskBufferSize();
 
-	for (int32_t i = 0; i < mask_sources.size(); ++i) {
-		MaskSourceRenderData &source = mask_sources.write[i];
-		Live2DClippingContext *context = clipping_manager->get_mask_context(source.context_index);
+	for (int32_t ci = 0; ci < context_count; ++ci) {
+		Live2DClippingContext *context = clipping_manager->get_mask_context(ci);
+		ClippingHolder &holder = clipping_holders.write[ci];
 
 		if (!context->_isUsing) {
-			rs->canvas_item_set_visible(source.canvas_item_rid, false);
+			for (MaskSourceRenderData &source : holder.sources) {
+				rs->canvas_item_set_visible(source.canvas_item_rid, false);
+			}
 			continue;
 		}
 
-		const Csm::csmRectF *layout = context->_layoutBounds;
 		const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = clipping_manager->GetChannelFlagAsColor(context->_layoutChannelIndex);
+		const Csm::csmRectF *layout = context->_layoutBounds;
+		holder.material->set_shader_parameter("channel_flag", Vector4(channel->R, channel->G, channel->B, channel->A));
+		holder.material->set_shader_parameter("layout_bounds", Vector4(layout->X, layout->Y, layout->X + layout->Width, layout->Y + layout->Height));
+		holder.material->set_shader_parameter("mask_size", Vector2(mask_size.X, mask_size.Y));
 
-		const int32_t di = source.drawable_index;
-		const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(di);
-		const Csm::csmFloat32 *vertices = p_model.GetDrawableVertices(di);
-		if (vcount <= 0 || !vertices) {
-			rs->canvas_item_set_visible(source.canvas_item_rid, false);
-			continue;
+		for (MaskSourceRenderData &source : holder.sources) {
+			const int32_t di = source.drawable_index;
+			const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(di);
+			const Csm::csmFloat32 *vertices = p_model.GetDrawableVertices(di);
+			if (vcount <= 0 || !vertices) {
+				rs->canvas_item_set_visible(source.canvas_item_rid, false);
+				continue;
+			}
+
+			PackedByteArray vertex_buffer;
+			vertex_buffer.resize(vcount * sizeof(Vertex));
+			for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
+				const Csm::csmFloat32 vx = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep];
+				const Csm::csmFloat32 vy = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep + 1];
+
+				const Csm::csmFloat32 u = context->_matrixForDraw.TransformX(vx);
+				const Csm::csmFloat32 v = context->_matrixForDraw.TransformY(vy);
+
+				_encode_vertex_buffer(vertex_buffer, vi, u * mask_size.X, v * mask_size.Y);
+			}
+			rs->mesh_surface_update_vertex_region(source.mesh_rid, 0, 0, vertex_buffer);
+			rs->mesh_set_custom_aabb(source.mesh_rid, AABB(Vector3(0, 0, 0), Vector3(mask_size.X, mask_size.Y, 0)));
+
+			rs->canvas_item_set_visible(source.canvas_item_rid, true);
+			rs->canvas_item_clear(source.canvas_item_rid);
+			rs->canvas_item_add_mesh(source.canvas_item_rid, source.mesh_rid, Transform2D(), Color(1, 1, 1, 1), source.texture_rid);
 		}
-
-		PackedByteArray update_buffer;
-		update_buffer.resize(vcount * 12);
-		for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
-			const Csm::csmFloat32 vx = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep];
-			const Csm::csmFloat32 vy = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep + 1];
-
-			const Csm::csmFloat32 u = context->_matrixForDraw.TransformX(vx);
-			const Csm::csmFloat32 v = context->_matrixForDraw.TransformY(vy);
-
-			_encode_position(update_buffer, vi, u * mask_size.X, v * mask_size.Y);
-		}
-		rs->mesh_surface_update_vertex_region(source.mesh_rid, 0, 0, update_buffer);
-		rs->mesh_set_custom_aabb(source.mesh_rid, AABB(Vector3(0, 0, 0), Vector3(mask_size.X, mask_size.Y, 0)));
-
-		rs->canvas_item_set_instance_shader_parameter(source.canvas_item_rid, "channel_flag", Vector4(channel->R, channel->G, channel->B, channel->A));
-		rs->canvas_item_set_instance_shader_parameter(source.canvas_item_rid, "layout_bounds", Vector4(layout->X, layout->Y, layout->X + layout->Width, layout->Y + layout->Height));
-		rs->canvas_item_set_instance_shader_parameter(source.canvas_item_rid, "mask_size", Vector2(mask_size.X, mask_size.Y));
-
-		rs->canvas_item_set_visible(source.canvas_item_rid, true);
-		rs->canvas_item_clear(source.canvas_item_rid);
-		rs->canvas_item_add_mesh(source.canvas_item_rid, source.mesh_rid, Transform2D(), Color(1, 1, 1, 1), source.texture_rid);
 	}
 }
 
 void Live2DRenderer::_release_drawables() {
-	for (int32_t i = 0; i < drawables.size(); ++i) {
-		DrawableRenderData &d = drawables.write[i];
+	for (DrawableRenderData &d : drawables) {
 		if (d.canvas_item_rid.is_valid()) {
 			_free_rid(d.canvas_item_rid);
 			d.canvas_item_rid = RID();
@@ -291,13 +336,14 @@ void Live2DRenderer::_release_drawables() {
 	}
 	drawables.clear();
 	prev_render_orders.clear();
+	for (int32_t i = 0; i < clipping_holders.size(); ++i) {
+		clipping_holders.write[i].drawable_materials.clear();
+	}
 }
 
 void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 	_release_drawables();
 
-	ERR_FAIL_COND(!render_context.blend_container_rid.is_valid());
-	ERR_FAIL_COND(!render_context.base_rid.is_valid());
 	ERR_FAIL_COND(!clipping_manager);
 
 	const Csm::csmInt32 drawable_count = p_model.GetDrawableCount();
@@ -307,7 +353,8 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 
 	drawables.resize(drawable_count);
 
-	const RID drawable_parent_rid = blend_target ? blend_target->get_drawable_parent_rid() : model_output_rid;
+	const RID drawable_parent_rid = blend_target ? blend_target->get_container_rid() : model_output_rid;
+	ERR_FAIL_COND(!drawable_parent_rid.is_valid());
 
 	const Csm::csmInt32 *mask_counts = p_model.GetDrawableMaskCounts();
 	const Csm::csmInt32 *render_orders = p_model.GetRenderOrders();
@@ -322,7 +369,8 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 		}
 
 		RID mesh_rid = rs->mesh_create();
-		rs->mesh_add_surface_from_arrays(mesh_rid, RenderingServer::PRIMITIVE_TRIANGLES, mesh_arrays);
+		uint64_t surface_format = Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE; // GL_DYNAMIC_DRAW
+		rs->mesh_add_surface_from_arrays(mesh_rid, RenderingServer::PRIMITIVE_TRIANGLES, mesh_arrays, Array(), Dictionary(), surface_format);
 
 		RID canvas_item_rid = rs->canvas_item_create();
 		rs->canvas_item_set_parent(canvas_item_rid, drawable_parent_rid);
@@ -343,28 +391,51 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model) {
 			ERR_PRINT_ONCE("[GDLive2D] Invalid drawable alpha blend type; falling back to Over.");
 		}
 
-		const bool is_using_masking = mask_counts && mask_counts[di] > 0 && _has_mask_target();
-		const bool masked = is_using_masking && clipping_manager->get_context_for_drawable(di) != nullptr;
+		const bool is_using_masking = mask_counts && mask_counts[di] > 0 && mask_target_valid;
+		Live2DClippingContext *mask_context = is_using_masking ? clipping_manager->get_context_for_drawable(di) : nullptr;
 
-		Ref<ShaderMaterial> material = _get_material(Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, masked));
-		if (masked && !masked_materials.has(material)) {
-			masked_materials.push_back(material);
-		}
+		const Ref<Shader> blend_shader = Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, mask_context != nullptr);
+		ERR_FAIL_COND(!blend_shader.is_valid());
+
+		Ref<ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(blend_shader);
+
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
-		if (Live2DShaderLibrary::requires_screen_texture(color_blend, alpha_blend)) {
-			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
-			rs->canvas_item_set_instance_shader_parameter(canvas_item_rid, "color_blend_mode", color_blend);
-			rs->canvas_item_set_instance_shader_parameter(canvas_item_rid, "alpha_blend_mode", alpha_blend);
+		const bool is_masked = Live2DShaderLibrary::is_masked(blend_shader);
+		if (is_masked) {
+			material->set_shader_parameter("mask_inverted", p_model.GetDrawableInvertedMask(di));
+
+			const int32_t mask_context_index = clipping_manager->get_mask_context_index(mask_context);
+			if (mask_context_index >= 0) {
+				clipping_holders.write[mask_context_index].drawable_materials.push_back(material);
+			}
 		}
+
+		const bool requires_backbuffer = Live2DShaderLibrary::requires_backbuffer(blend_shader);
+		if (requires_backbuffer) {
+			material->set_shader_parameter("color_blend_mode", color_blend);
+			material->set_shader_parameter("alpha_blend_mode", alpha_blend);
+
+			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
+		}
+
+		const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
+		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetDrawableMultiplyColor(di);
+		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetDrawableScreenColor(di);
+		material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
+		material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
 
 		DrawableRenderData data;
 		data.drawable_index = di;
 		data.draw_index = draw_index;
-		data.masked = masked;
 		data.canvas_item_rid = canvas_item_rid;
 		data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(di));
 		data.mesh_rid = mesh_rid;
+		data.material = material;
+		data.is_masked = is_masked;
+		data.requires_backbuffer = requires_backbuffer;
 		drawables.write[di] = data;
 	}
 
@@ -441,8 +512,8 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 	ERR_FAIL_COND_MSG(mvp_matrix.size() != 16, "[GDLive2D] MVP matrix was not set before drawing.");
 	const float *mvp = mvp_matrix.ptr();
 
-	PackedByteArray update_buffer;
-	update_buffer.resize(vcount * 12);
+	PackedByteArray vertex_buffer;
+	vertex_buffer.resize(vcount * sizeof(Vertex));
 
 	float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
 	for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
@@ -460,7 +531,7 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 			pos = Vector2(x, -y);
 		}
 
-		_encode_position(update_buffer, vi, pos.x, pos.y);
+		_encode_vertex_buffer(vertex_buffer, vi, pos.x, pos.y);
 
 		if (pos.x < min_x) {
 			min_x = pos.x;
@@ -475,7 +546,7 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 			max_y = pos.y;
 		}
 	}
-	rs->mesh_surface_update_vertex_region(d.mesh_rid, 0, 0, update_buffer);
+	rs->mesh_surface_update_vertex_region(d.mesh_rid, 0, 0, vertex_buffer);
 
 	if (max_x >= min_x && max_y >= min_y) {
 		rs->mesh_set_custom_aabb(d.mesh_rid, AABB(Vector3(min_x, min_y, 0.0f), Vector3(max_x - min_x, max_y - min_y, 0.0f)));
@@ -486,43 +557,50 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 	rs->canvas_item_clear(ci);
 	rs->canvas_item_add_mesh(ci, d.mesh_rid, Transform2D(), Color(1, 1, 1, 1), d.texture_rid);
 
-	const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-	const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetDrawableMultiplyColor(di);
-	const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetDrawableScreenColor(di);
+	if (d.material.is_valid() && d.is_masked) {
+		Live2DClippingContext *mask_context = clipping_manager->get_context_for_drawable(di);
+		if (mask_context) {
+			Csm::CubismMatrix44 mvp_transform;
+			mvp_transform.SetMatrix(mvp_matrix.ptrw());
+			Csm::CubismMatrix44 inverse = mvp_transform.GetInvert();
 
-	rs->canvas_item_set_instance_shader_parameter(ci, "multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, multiply_color.A));
-	rs->canvas_item_set_instance_shader_parameter(ci, "screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, screen_color.A));
+			Csm::CubismMatrix44 clip_matrix(mask_context->_matrixForDraw);
+			clip_matrix.MultiplyByMatrix(&inverse);
+			Csm::csmFloat32 *clip = clip_matrix.GetArray();
+			for (int32_t row = 4; row < 8; ++row) {
+				clip[row] = -clip[row];
+			}
 
-	if (d.masked) {
-		Csm::CubismMatrix44 mvp;
-		mvp.SetMatrix(mvp_matrix.ptrw());
-		Csm::CubismMatrix44 inverse = mvp.GetInvert();
-
-		Live2DClippingContext *mask_context = clipping_manager->get_context_for_drawable(d.drawable_index);
-
-		Csm::CubismMatrix44 clip_matrix(mask_context->_matrixForDraw);
-		clip_matrix.MultiplyByMatrix(&inverse);
-		Csm::csmFloat32 *clip = clip_matrix.GetArray();
-		for (int32_t i = 4; i < 8; ++i) {
-			clip[i] = -clip[i];
+			const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = clipping_manager->GetChannelFlagAsColor(mask_context->_layoutChannelIndex);
+			d.material->set_shader_parameter("mask_channel", Vector4(channel->R, channel->G, channel->B, channel->A));
+			d.material->set_shader_parameter("clip_row0", Vector4(clip[0], clip[4], clip[8], clip[12]));
+			d.material->set_shader_parameter("clip_row1", Vector4(clip[1], clip[5], clip[9], clip[13]));
 		}
+	}
 
-		const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = clipping_manager->GetChannelFlagAsColor(mask_context->_layoutChannelIndex);
-		rs->canvas_item_set_instance_shader_parameter(ci, "mask_channel", Vector4(channel->R, channel->G, channel->B, channel->A));
-		rs->canvas_item_set_instance_shader_parameter(ci, "mask_inverted", p_model.GetDrawableInvertedMask(di));
-		rs->canvas_item_set_instance_shader_parameter(ci, "clip_row0", Vector4(clip[0], clip[4], clip[8], clip[12]));
-		rs->canvas_item_set_instance_shader_parameter(ci, "clip_row1", Vector4(clip[1], clip[5], clip[9], clip[13]));
+	if (d.material.is_valid() && p_model.GetDrawableDynamicFlagBlendColorDidChange(di)) {
+		const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
+		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetDrawableMultiplyColor(di);
+		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetDrawableScreenColor(di);
+		d.material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
+		d.material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
 	}
 
 	rs->canvas_item_set_modulate(ci, Color(1, 1, 1, CLAMP(opacity, 0.0f, 1.0f)));
 }
 
-Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model, int32_t p_mask_viewport_count) :
-		render_context(p_context) {
+Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model) :
+		render_context(p_context),
+		mask_viewport_count(p_context.mask_viewport_rids.size()),
+		mask_target_valid(_is_mask_target_valid(p_context)) {
+	if (!mask_target_valid) {
+		ERR_PRINT_ED("[GDLive2D] Mask viewports are not configured; masking will be skipped.");
+	}
+
 	clipping_manager = CSM_NEW(Live2DClippingManager);
 	ERR_FAIL_COND(!clipping_manager);
 
-	clipping_manager->Initialize(p_model, p_mask_viewport_count, DrawableObjectType::DrawableObjectType_Drawable);
+	clipping_manager->Initialize(p_model, mask_viewport_count, DrawableObjectType::DrawableObjectType_Drawable);
 	clipping_manager->SetClippingMaskBufferSize(DEFAULT_MASK_SIZE, DEFAULT_MASK_SIZE);
 
 	if (p_model.GetOffscreenCount() > 0) {
@@ -555,14 +633,11 @@ Live2DRenderer::~Live2DRenderer() {
 		model_output_rid = RID();
 	}
 
-	shared_materials.clear();
-	masked_materials.clear();
-
 	CSM_DELETE_SELF(Live2DClippingManager, clipping_manager);
 }
 
 void Live2DRenderer::update_mask_size(const Vector2i &p_size) {
-	ERR_FAIL_COND(!mask_background_rid.is_valid());
+	ERR_FAIL_COND(mask_background_rids.is_empty());
 	ERR_FAIL_COND(!clipping_manager);
 
 	const Csm::CubismVector2 mask_size = clipping_manager->GetClippingMaskBufferSize();
@@ -572,8 +647,14 @@ void Live2DRenderer::update_mask_size(const Vector2i &p_size) {
 	clipping_manager->SetClippingMaskBufferSize(p_size.x, p_size.y);
 
 	RenderingServer *rs = RenderingServer::get_singleton();
-	rs->canvas_item_clear(mask_background_rid);
-	rs->canvas_item_add_rect(mask_background_rid, Rect2(0, 0, p_size.x, p_size.y), Color(1, 1, 1, 1));
+	for (int32_t i = 0; i < mask_background_rids.size(); ++i) {
+		rs->canvas_item_clear(mask_background_rids[i]);
+		rs->canvas_item_add_rect(mask_background_rids[i], Rect2(0, 0, p_size.x, p_size.y), Color(1, 1, 1, 1));
+	}
+
+	for (int32_t i = 0; i < clipping_holders.size(); ++i) {
+		clipping_holders.write[i].material->set_shader_parameter("mask_size", Vector2(p_size.x, p_size.y));
+	}
 }
 
 void Live2DRenderer::update_masks(Csm::CubismModel &p_model) {
@@ -598,8 +679,8 @@ void Live2DRenderer::pre_draw() {
 
 void Live2DRenderer::draw_model(Csm::CubismModel &p_model) {
 	_update_render_order(p_model);
-	for (int32_t i = 0; i < drawables.size(); ++i) {
-		_render_drawable(p_model, drawables[i]);
+	for (const DrawableRenderData &d : drawables) {
+		_render_drawable(p_model, d);
 	}
 }
 

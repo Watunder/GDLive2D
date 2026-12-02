@@ -22,6 +22,15 @@ Live2DClippingContext *Live2DClippingManager::get_mask_context(int32_t p_index) 
 	return _clippingContextListForMask[p_index];
 }
 
+int32_t Live2DClippingManager::get_mask_context_index(const Live2DClippingContext *p_context) const {
+	for (Csm::csmUint32 i = 0; i < _clippingContextListForMask.GetSize(); ++i) {
+		if (_clippingContextListForMask[i] == p_context) {
+			return static_cast<int32_t>(i);
+		}
+	}
+	return -1;
+}
+
 Live2DClippingContext *Live2DClippingManager::get_context_for_drawable(int32_t p_drawable_index) const {
 	if (p_drawable_index < 0 || p_drawable_index >= static_cast<int32_t>(_clippingContextListForDraw.GetSize())) {
 		return nullptr;

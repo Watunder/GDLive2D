@@ -27,5 +27,6 @@ public:
 
 	int32_t get_mask_context_count() const;
 	Live2DClippingContext *get_mask_context(int32_t p_index) const;
+	int32_t get_mask_context_index(const Live2DClippingContext *p_context) const;
 	Live2DClippingContext *get_context_for_drawable(int32_t p_drawable_index) const;
 };

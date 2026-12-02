@@ -5,7 +5,7 @@
 #include <array>
 
 namespace {
-static const char *LIVE2D_BLEND_SHADER_SOURCE = R"(
+constexpr const char *LIVE2D_BLEND_SHADER_SOURCE = R"(
 shader_type canvas_item;
 
 #if defined(GODOT_BLEND_ADD)
@@ -18,23 +18,30 @@ render_mode blend_disabled;
 render_mode blend_mix;
 #endif
 
-instance uniform vec4 multiply_color;
-instance uniform vec4 screen_color;
+uniform vec4 multiply_color;
+uniform vec4 screen_color;
 
 #ifdef CUSTOM_BLEND_MODE
 uniform sampler2D blend_texture : hint_screen_texture, repeat_disable, filter_nearest;
-instance uniform int color_blend_mode;
-instance uniform int alpha_blend_mode;
+uniform int color_blend_mode;
+uniform int alpha_blend_mode;
 #endif
 
 #ifdef MASKED
 uniform sampler2D mask_texture : filter_linear, repeat_disable;
-instance uniform vec4 mask_channel;
-instance uniform bool mask_inverted;
-instance uniform vec4 clip_row0;
-instance uniform vec4 clip_row1;
-varying vec2 live2d_mask_uv;
+uniform vec4 mask_channel;
+uniform bool mask_inverted;
+uniform vec4 clip_row0;
+uniform vec4 clip_row1;
+varying vec2 mask_uv;
 #endif
+
+void vertex() {
+#ifdef MASKED
+    vec4 position = vec4(VERTEX, 0.0, 1.0);
+    mask_uv = vec2(dot(clip_row0, position), dot(clip_row1, position));
+#endif
+}
 
 vec4 live2d_apply_colors(vec4 color) {
     color.rgb *= multiply_color.rgb;
@@ -43,13 +50,8 @@ vec4 live2d_apply_colors(vec4 color) {
 }
 
 #ifdef MASKED
-void vertex() {
-    vec4 position = vec4(VERTEX, 0.0, 1.0);
-    live2d_mask_uv = vec2(dot(clip_row0, position), dot(clip_row1, position));
-}
-
 float live2d_mask_value() {
-    vec4 mask_color = texture(mask_texture, live2d_mask_uv);
+    vec4 mask_color = texture(mask_texture, mask_uv);
     float value = dot(vec4(1.0) - mask_color, mask_channel);
     return mask_inverted ? 1.0 - value : value;
 }
@@ -210,7 +212,6 @@ vec3 live2d_color_blend(vec3 source, vec3 destination) {
     } else if (color_blend_mode == 17) { // csmColorBlendType_Color
         return live2d_set_luma(source, live2d_luma(destination));
     }
-    return source;
 }
 
 vec4 live2d_overlap_rgba(vec3 color, vec3 source, vec3 destination, vec3 parameter) {
@@ -229,8 +230,6 @@ vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
         parameter = vec3(min(source.a, destination.a), max(source.a - destination.a, 0.0), max(destination.a - source.a, 0.0));
     } else if (alpha_blend_mode == 4) { // csmAlphaBlendType_DisjointOver
         parameter = vec3(max(source.a + destination.a - 1.0, 0.0), min(source.a, 1.0 - destination.a), min(destination.a, 1.0 - source.a));
-    } else {
-        parameter = vec3(source.a * destination.a, source.a * (1.0 - destination.a), destination.a * (1.0 - source.a));
     }
     return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
 }
@@ -263,13 +262,13 @@ void fragment() {
 }
 )";
 
-static const char *LIVE2D_SETUP_MASK_SOURCE = R"(
+constexpr const char *LIVE2D_SETUP_MASK_SOURCE = R"(
 shader_type canvas_item;
 render_mode blend_mul;
 
-instance uniform vec4 channel_flag;
-instance uniform vec4 layout_bounds;
-instance uniform vec2 mask_size;
+uniform vec4 channel_flag;
+uniform vec4 layout_bounds;
+uniform vec2 mask_size;
 
 void fragment() {
     vec2 position = VERTEX / mask_size;
@@ -283,17 +282,21 @@ void fragment() {
 }
 )";
 
-enum BlendMode : int32_t {
-	BLEND_MODE_MIX,
-	BLEND_MODE_ADD,
-	BLEND_MODE_MUL,
-	BLEND_MODE_CUSTOM,
-	BLEND_MODE_COUNT,
+enum class BlendType : int32_t {
+	MIX,
+	ADD,
+	MUL,
+	CUSTOM,
+	COUNT,
 };
 
-constexpr int32_t MASK_STATE_COUNT = 2; // Masked or not.
+enum class MaskType : int32_t {
+	UNMASKED,
+	MASKED,
+	COUNT,
+};
 
-constexpr int32_t BLEND_SHADER_COUNT = BLEND_MODE_COUNT * MASK_STATE_COUNT;
+constexpr int32_t BLEND_SHADER_COUNT = static_cast<int32_t>(BlendType::COUNT) * static_cast<int32_t>(MaskType::COUNT);
 
 constexpr int32_t SETUP_MASK_SHADER_INDEX = BLEND_SHADER_COUNT;
 
@@ -301,58 +304,63 @@ constexpr int32_t SHADER_COUNT = SETUP_MASK_SHADER_INDEX + 1;
 
 std::array<Ref<Shader>, SHADER_COUNT> shaders;
 
-constexpr int32_t _get_blend_mode(int32_t p_color_blend, int32_t p_alpha_blend) noexcept {
+constexpr BlendType _get_blend_type(int32_t p_color_blend, int32_t p_alpha_blend) noexcept {
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
-		return BLEND_MODE_ADD;
+		return BlendType::ADD;
 	}
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
-		return BLEND_MODE_MUL;
+		return BlendType::MUL;
 	}
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_Normal && p_alpha_blend == Live2D::Cubism::Core::csmAlphaBlendType_Over) {
-		return BLEND_MODE_MIX;
+		return BlendType::MIX;
 	}
-	return BLEND_MODE_CUSTOM;
+	return BlendType::CUSTOM;
 }
 
-constexpr int32_t _get_blend_shader_index(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) noexcept {
-	return _get_blend_mode(p_color_blend, p_alpha_blend) * MASK_STATE_COUNT + (p_masked ? 1 : 0);
+constexpr MaskType _get_mask_type(bool p_masked) noexcept {
+	return p_masked ? MaskType::MASKED : MaskType::UNMASKED;
 }
 
-Ref<Shader> _make_shader(const String &p_code) {
+constexpr int32_t _get_blend_shader_index(BlendType p_blend_type, MaskType p_mask_type) noexcept {
+	return static_cast<int32_t>(p_blend_type) * static_cast<int32_t>(MaskType::COUNT) + static_cast<int32_t>(p_mask_type);
+}
+
+static Ref<Shader> _make_shader(const String &p_code) {
 	Ref<Shader> shader;
 	shader.instantiate();
 	shader->set_code(p_code);
 	return shader;
 }
 
-} //namespace
+constexpr const char *META_SHADER_REQUIRES_BACKBUFFER = "_shader_requires_backbuffer";
+constexpr const char *META_SHADER_MASKED = "_shader_masked";
 
-namespace Live2DShaderLibrary {
-
-Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
-	const int32_t index = _get_blend_shader_index(p_color_blend, p_alpha_blend, p_masked);
+static Ref<Shader> _get_blend_shader(BlendType p_blend_type, MaskType p_mask_type) {
+	const int32_t index = _get_blend_shader_index(p_blend_type, p_mask_type);
+	ERR_FAIL_INDEX_V(index, BLEND_SHADER_COUNT, Ref<Shader>());
 
 	Ref<Shader> &shader = shaders[index];
 	if (shader.is_null()) {
-		const int32_t type = _get_blend_mode(p_color_blend, p_alpha_blend);
 		String defines;
-		if (type == BLEND_MODE_ADD) {
-			defines = "#define GODOT_BLEND_ADD\n";
-		} else if (type == BLEND_MODE_MUL) {
-			defines = "#define GODOT_BLEND_MULTIPLY\n";
-		} else if (type == BLEND_MODE_CUSTOM) {
-			defines = "#define CUSTOM_BLEND_MODE\n";
+		if (p_blend_type == BlendType::ADD) {
+			defines += "#define GODOT_BLEND_ADD\n";
+		} else if (p_blend_type == BlendType::MUL) {
+			defines += "#define GODOT_BLEND_MULTIPLY\n";
+		} else if (p_blend_type == BlendType::CUSTOM) {
+			defines += "#define CUSTOM_BLEND_MODE\n";
 		}
-		if (p_masked) {
+		if (p_mask_type == MaskType::MASKED) {
 			defines += "#define MASKED\n";
 		}
 
 		shader = _make_shader(defines + LIVE2D_BLEND_SHADER_SOURCE);
+		shader->set_meta(META_SHADER_REQUIRES_BACKBUFFER, p_blend_type == BlendType::CUSTOM);
+		shader->set_meta(META_SHADER_MASKED, p_mask_type == MaskType::MASKED);
 	}
 	return shader;
 }
 
-Ref<Shader> get_mask_shader() {
+Ref<Shader> _get_mask_shader() {
 	Ref<Shader> &shader = shaders[SETUP_MASK_SHADER_INDEX];
 	if (shader.is_null()) {
 		shader = _make_shader(LIVE2D_SETUP_MASK_SOURCE);
@@ -360,8 +368,35 @@ Ref<Shader> get_mask_shader() {
 	return shader;
 }
 
-bool requires_screen_texture(int32_t p_color_blend, int32_t p_alpha_blend) {
-	return _get_blend_mode(p_color_blend, p_alpha_blend) == BLEND_MODE_CUSTOM;
+} // namespace
+
+namespace Live2DShaderLibrary {
+
+Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
+	const BlendType blend_type = _get_blend_type(p_color_blend, p_alpha_blend);
+	const MaskType mask_type = _get_mask_type(p_masked);
+	return _get_blend_shader(blend_type, mask_type);
+}
+
+Ref<Shader> get_mask_shader() {
+	return _get_mask_shader();
+}
+
+bool requires_backbuffer(const Ref<Shader> &p_shader) {
+	return p_shader.is_valid() && p_shader->get_meta(META_SHADER_REQUIRES_BACKBUFFER, false);
+}
+
+bool is_masked(const Ref<Shader> &p_shader) {
+	return p_shader.is_valid() && p_shader->get_meta(META_SHADER_MASKED, false);
+}
+
+void prepare() {
+	for (int32_t b = 0; b < static_cast<int32_t>(BlendType::COUNT); ++b) {
+		for (int32_t m = 0; m < static_cast<int32_t>(MaskType::COUNT); ++m) {
+			_get_blend_shader(static_cast<BlendType>(b), static_cast<MaskType>(m));
+		}
+	}
+	_get_mask_shader();
 }
 
 void release() {

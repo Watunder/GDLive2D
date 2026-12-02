@@ -5,6 +5,7 @@
 #include <godot_cpp/classes/shader_material.hpp>
 #include <godot_cpp/templates/vector.hpp>
 #include <godot_cpp/variant/variant.hpp>
+#include <godot_cpp/variant/vector4.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "core/templates/vector.h"
@@ -22,14 +23,14 @@ class Live2DBlendTarget;
 
 struct Live2DRenderContext {
 	RID base_rid;
-	RID mask_viewport_rid;
-	RID mask_container_rid;
+	Vector<RID> mask_viewport_rids;
+	Vector<RID> mask_container_rids;
 	RID blend_viewport_rid;
 	RID blend_container_rid;
 	Vector<RID> texture_rids;
 
 	RID get_texture_rid(int32_t p_index) const {
-		if (p_index < 0 || p_index >= static_cast<int32_t>(texture_rids.size())) {
+		if (p_index < 0 || p_index >= texture_rids.size()) {
 			return RID();
 		}
 		return texture_rids[p_index];
@@ -69,11 +70,14 @@ public:
 	struct DrawableRenderData {
 		int32_t drawable_index = -1;
 		int32_t draw_index = 0;
-		bool masked = false;
 
 		RID canvas_item_rid;
 		RID texture_rid;
 		RID mesh_rid;
+
+		Ref<ShaderMaterial> material;
+		bool is_masked = false;
+		bool requires_backbuffer = false;
 
 		bool operator<(const DrawableRenderData &p_other) const {
 			if (draw_index != p_other.draw_index) {
@@ -84,12 +88,20 @@ public:
 	};
 
 	struct MaskSourceRenderData {
-		int32_t context_index = -1;
 		int32_t drawable_index = -1;
 
 		RID canvas_item_rid;
 		RID texture_rid;
 		RID mesh_rid;
+	};
+
+	struct ClippingHolder {
+		int32_t mask_viewport_index = -1;
+
+		Vector<MaskSourceRenderData> sources;
+
+		Ref<ShaderMaterial> material;
+		Vector<Ref<ShaderMaterial>> drawable_materials;
 	};
 
 private:
@@ -101,7 +113,7 @@ private:
 	Vector<int32_t> prev_render_orders;
 
 	Live2DClippingManager *clipping_manager = nullptr;
-	Vector<MaskSourceRenderData> mask_sources;
+	Vector<ClippingHolder> clipping_holders;
 
 	Live2DBlendTarget *blend_target = nullptr;
 
@@ -109,21 +121,16 @@ private:
 
 	RID model_output_rid;
 
-	RID mask_background_rid;
-	RID mask_texture_rid;
-
-	Vector<Ref<ShaderMaterial>> shared_materials;
-	Vector<Ref<ShaderMaterial>> masked_materials;
-
-	Ref<ShaderMaterial> _get_material(const Ref<Shader> &p_shader);
-
-	bool _has_mask_target() const;
+	Vector<RID> mask_background_rids;
+	Vector<RID> mask_texture_rids;
+	const int32_t mask_viewport_count;
+	const bool mask_target_valid;
 
 	void _release_masks();
 	void _build_masks(Csm::CubismModel &p_model);
 
-	void _update_mask_texture();
 	void _update_mask_sources(Csm::CubismModel &p_model);
+	void _update_mask_texture();
 
 	void _release_drawables();
 	void _build_drawables(Csm::CubismModel &p_model);
@@ -132,7 +139,7 @@ private:
 	void _render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable);
 
 public:
-	Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model, int32_t p_mask_viewport_count = 1);
+	Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model);
 	virtual ~Live2DRenderer();
 
 	void update_mask_size(const Vector2i &p_size);
