@@ -118,9 +118,10 @@ void Live2DRenderer::_release_masks() {
 	}
 	clipping_holders.clear();
 
-	for (int32_t i = 0; i < mask_background_rids.size(); ++i) {
-		if (mask_background_rids[i].is_valid()) {
-			_free_rid(mask_background_rids[i]);
+	for (RID &mask_background_rid : mask_background_rids) {
+		if (mask_background_rid.is_valid()) {
+			_free_rid(mask_background_rid);
+			mask_background_rid = RID();
 		}
 	}
 	mask_background_rids.clear();

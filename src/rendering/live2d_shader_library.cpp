@@ -325,7 +325,7 @@ constexpr int32_t _get_blend_shader_index(BlendType p_blend_type, MaskType p_mas
 	return static_cast<int32_t>(p_blend_type) * static_cast<int32_t>(MaskType::COUNT) + static_cast<int32_t>(p_mask_type);
 }
 
-static Ref<Shader> _make_shader(const String &p_code) {
+Ref<Shader> _make_shader(const String &p_code) {
 	Ref<Shader> shader;
 	shader.instantiate();
 	shader->set_code(p_code);
@@ -335,7 +335,7 @@ static Ref<Shader> _make_shader(const String &p_code) {
 constexpr const char *META_SHADER_REQUIRES_BACKBUFFER = "_shader_requires_backbuffer";
 constexpr const char *META_SHADER_MASKED = "_shader_masked";
 
-static Ref<Shader> _get_blend_shader(BlendType p_blend_type, MaskType p_mask_type) {
+Ref<Shader> _get_blend_shader(BlendType p_blend_type, MaskType p_mask_type) {
 	const int32_t index = _get_blend_shader_index(p_blend_type, p_mask_type);
 	ERR_FAIL_INDEX_V(index, BLEND_SHADER_COUNT, Ref<Shader>());
 

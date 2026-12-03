@@ -37,7 +37,9 @@ using namespace godot;
 #include <CubismModelSettingJson.hpp>
 #include <Math/CubismModelMatrix.hpp>
 
-static String _get_rel_dir(const char *p_cstr) {
+namespace {
+
+String _get_rel_dir(const char *p_cstr) {
 	if (!p_cstr || p_cstr[0] == '\0') {
 		return String();
 	}
@@ -52,7 +54,7 @@ static String _get_rel_dir(const char *p_cstr) {
 	return s;
 }
 
-static void _set_viewport_update_mode(SubViewport *p_viewport, bool p_active) {
+void _set_viewport_update_mode(SubViewport *p_viewport, bool p_active) {
 	if (!p_viewport) {
 		return;
 	}
@@ -62,7 +64,7 @@ static void _set_viewport_update_mode(SubViewport *p_viewport, bool p_active) {
 	}
 }
 
-static bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_groups, const String &p_part_id, int32_t *r_group_index = nullptr, int32_t *r_member_index = nullptr) {
+bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_groups, const String &p_part_id, int32_t *r_group_index = nullptr, int32_t *r_member_index = nullptr) {
 	for (int32_t gi = 0; gi < p_pose_groups.size(); ++gi) {
 		const PackedStringArray &g = p_pose_groups[gi];
 		for (int32_t mi = 0; mi < g.size(); ++mi) {
@@ -79,6 +81,7 @@ static bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_group
 	}
 	return false;
 }
+} //namespace
 
 void Live2DModelInstance::_update_model_properties() {
 	parameter_ids.clear();
@@ -161,8 +164,8 @@ void Live2DModelInstance::_notification(int p_what) {
 				_set_viewport_update_mode(blend_viewport, viewport_active);
 			}
 			if (user_model->is_using_masking()) {
-				for (int32_t i = 0; i < mask_viewports.size(); ++i) {
-					_set_viewport_update_mode(mask_viewports[i], viewport_active);
+				for (SubViewport *mask_viewport : mask_viewports) {
+					_set_viewport_update_mode(mask_viewport, viewport_active);
 				}
 			}
 
@@ -570,8 +573,8 @@ String Live2DModelInstance::get_model_entry() const {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
-	for (int32_t i = 0; i < mask_viewports.size(); ++i) {
-		mask_viewports[i]->set_size(p_size);
+	for (SubViewport *mask_viewport : mask_viewports) {
+		mask_viewport->set_size(p_size);
 	}
 
 	ERR_FAIL_COND(!user_model);

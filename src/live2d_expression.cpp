@@ -19,23 +19,18 @@ void Live2DExpression::_from_dict(const Dictionary &p_dict) {
 
 	set_loop_mode(Animation::LOOP_NONE);
 
-	Array parameters;
-	if (p_dict.has("Parameters") && p_dict["Parameters"].get_type() == Variant::ARRAY) {
-		parameters = p_dict["Parameters"];
+	const Array parameters = p_dict.get("Parameters", Array());
+	if (parameters.is_empty()) {
+		return;
 	}
 
-	for (int32_t pi = 0; pi < parameters.size(); ++pi) {
-		if (parameters[pi].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-
-		const Dictionary param = parameters[pi];
-		const String id = param.get("Id", "");
+	for (const Dictionary parameter : parameters) {
+		const String id = parameter.get("Id", "");
 		if (id.is_empty()) {
 			continue;
 		}
 
-		blend_modes[id] = param.get("Blend", "Add");
+		blend_modes[id] = parameter.get("Blend", "Add");
 
 		const NodePath path = NodePath(vformat(".:%s", id));
 
@@ -43,7 +38,7 @@ void Live2DExpression::_from_dict(const Dictionary &p_dict) {
 		track_set_path(track_index, path);
 		value_track_set_update_mode(track_index, Animation::UPDATE_CONTINUOUS);
 
-		const double value = static_cast<double>(param.get("Value", 0.0));
+		const double value = static_cast<double>(parameter.get("Value", 0.0));
 
 		track_insert_key(track_index, 0.0, value);
 	}
