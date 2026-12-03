@@ -9,7 +9,7 @@ using namespace godot;
 #include "core/variant/variant.h"
 #endif
 
-#include "live2d_renderer.h"
+#include "rendering/live2d_renderer.h"
 
 #include <CubismFramework.hpp>
 #include <CubismModelSettingJson.hpp>
@@ -44,6 +44,8 @@ private:
 
 	CanvasInfo canvas_info;
 
+	bool using_masking = false;
+
 	Csm::CubismMoc *moc = nullptr;
 	Csm::CubismModel *model = nullptr;
 
@@ -67,7 +69,6 @@ private:
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
 	void _load_physics(const uint8_t *p_buffer, int64_t p_size);
 	void _load_user_data(const uint8_t *p_buffer, int64_t p_size);
-	void _delete_renderer();
 
 public:
 	Live2DUserModel();
@@ -77,8 +78,12 @@ public:
 	bool is_initialized() const { return initialized; }
 
 	void create_renderer(const Live2DRenderContext &p_context);
+	void delete_renderer();
 
 	void update_mask_size(const Vector2i &p_size);
+
+	bool is_using_masking() const;
+	bool is_blend_mode_enabled() const;
 
 	Csm::CubismModelSettingJson *get_setting_json() const;
 	void load_setting_json(const String &p_json_path);
@@ -91,9 +96,15 @@ public:
 
 	void update(float p_delta_time);
 
-	void update_masks(Csm::CubismMatrix44 &p_matrix);
+	void set_mvp_matrix(Csm::CubismMatrix44 &p_matrix);
 
-	void draw(Csm::CubismMatrix44 &p_matrix);
+	void update_masks();
+
+	void pre_draw();
+	void draw();
+	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
+
+	Rect2 get_local_rect() const;
 
 	void get_model_parameter_ids(PackedStringArray &r_parameter_ids) const;
 

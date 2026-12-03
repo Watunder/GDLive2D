@@ -3,6 +3,7 @@
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
@@ -15,6 +16,7 @@
 #include <godot_cpp/classes/world2d.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
+#include "core/config/engine.h"
 #include "core/config/project_settings.h"
 #include "core/io/file_access.h"
 #include "core/io/json.h"
@@ -31,12 +33,13 @@ using namespace godot;
 
 #include "live2d_expression.h"
 #include "live2d_motion.h"
-#include "live2d_renderer.h"
 
 #include <CubismModelSettingJson.hpp>
 #include <Math/CubismModelMatrix.hpp>
 
-static String _get_rel_dir(const char *p_cstr) {
+namespace {
+
+String _get_rel_dir(const char *p_cstr) {
 	if (!p_cstr || p_cstr[0] == '\0') {
 		return String();
 	}
@@ -51,7 +54,17 @@ static String _get_rel_dir(const char *p_cstr) {
 	return s;
 }
 
-static bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_groups, const String &p_part_id, int32_t *r_group_index = nullptr, int32_t *r_member_index = nullptr) {
+void _set_viewport_update_mode(SubViewport *p_viewport, bool p_active) {
+	if (!p_viewport) {
+		return;
+	}
+	const SubViewport::UpdateMode mode = p_active ? SubViewport::UPDATE_ALWAYS : SubViewport::UPDATE_DISABLED;
+	if (p_viewport->get_update_mode() != mode) {
+		p_viewport->set_update_mode(mode);
+	}
+}
+
+bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_groups, const String &p_part_id, int32_t *r_group_index = nullptr, int32_t *r_member_index = nullptr) {
 	for (int32_t gi = 0; gi < p_pose_groups.size(); ++gi) {
 		const PackedStringArray &g = p_pose_groups[gi];
 		for (int32_t mi = 0; mi < g.size(); ++mi) {
@@ -68,6 +81,7 @@ static bool _part_id_in_pose_group(const Vector<PackedStringArray> &p_pose_group
 	}
 	return false;
 }
+} //namespace
 
 void Live2DModelInstance::_update_model_properties() {
 	parameter_ids.clear();
@@ -144,12 +158,21 @@ void Live2DModelInstance::_notification(int p_what) {
 		case NOTIFICATION_PROCESS: {
 			ERR_BREAK(!user_model);
 
+			const bool viewport_active = is_visible_in_tree() && !Math::is_zero_approx(get_modulate().a);
+			if (user_model->is_blend_mode_enabled()) {
+				_sync_blend_viewport_configs();
+				_set_viewport_update_mode(blend_viewport, viewport_active);
+			}
+			if (user_model->is_using_masking()) {
+				for (SubViewport *mask_viewport : mask_viewports) {
+					_set_viewport_update_mode(mask_viewport, viewport_active);
+				}
+			}
+
 			const float delta = get_process_delta_time();
 			user_model->update(delta);
 
-			Csm::CubismMatrix44 mask_projection;
-			_update_projection(mask_projection);
-			user_model->update_masks(mask_projection);
+			user_model->update_masks();
 
 			queue_redraw();
 		} break;
@@ -159,8 +182,26 @@ void Live2DModelInstance::_notification(int p_what) {
 
 			Csm::CubismMatrix44 projection;
 			_update_projection(projection);
+			user_model->set_mvp_matrix(projection);
 
-			user_model->draw(projection);
+			user_model->pre_draw();
+			user_model->draw();
+
+			if (user_model->is_blend_mode_enabled()) {
+				Transform2D local_to_viewport = get_local_to_viewport();
+				Rect2 viewport_visible_rect;
+				if (is_part_of_edited_scene()) {
+					viewport_visible_rect = get_viewport()->get_visible_rect();
+				} else {
+					viewport_visible_rect = get_viewport_transform().xform(get_viewport()->get_visible_rect());
+				}
+
+				user_model->post_draw(local_to_viewport, viewport_visible_rect);
+			}
+
+#if defined(DEBUG_ENABLED) && defined(GDEXTENSION)
+			_update_bounds_mesh();
+#endif
 		} break;
 
 		default:
@@ -275,8 +316,6 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	Ref<AnimationLibrary> library;
 	library.instantiate();
 
-	String default_animation_name;
-
 	for (Csm::csmInt32 i = 0; i < setting->GetMotionGroupCount(); ++i) {
 		const Csm::csmChar *group = setting->GetMotionGroupName(i);
 		const String group_name = String::utf8(group);
@@ -296,10 +335,6 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 				continue;
 			}
 			library->add_animation(animation_name, motion);
-
-			if (default_animation_name.is_empty() || animation_name.begins_with("idle_")) {
-				default_animation_name = animation_name;
-			}
 		}
 	}
 
@@ -328,13 +363,13 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	}
 
 	animation_player->add_animation_library(StringName(), library);
-	if (!default_animation_name.is_empty()) {
-		animation_player->set_autoplay(default_animation_name);
-	}
+	bool was_active = animation_player->is_active();
+	animation_player->set_active(was_active);
+	animation_player->set_autoplay(String());
 }
 
 Size2 Live2DModelInstance::_get_screen_size() {
-	if (is_part_of_edited_scene()) {
+	if (is_part_of_edited_scene() || !is_inside_tree()) {
 #ifdef GDEXTENSION
 		return Size2(ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_width"), ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_height"));
 #elif defined(GODOT_MODULE)
@@ -365,12 +400,134 @@ void Live2DModelInstance::_update_projection(Csm::CubismMatrix44 &r_projection) 
 	r_projection.Scale(model_scale, model_scale);
 }
 
+void Live2DModelInstance::_create_mask_viewports() {
+	SubViewport *viewport = memnew(SubViewport);
+	viewport->set_name(vformat("Live2DMaskViewport%d", mask_viewports.size()));
+	viewport->set_size(Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE));
+	viewport->set_update_mode(SubViewport::UPDATE_DISABLED);
+	viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+	viewport->set_transparent_background(true);
+	viewport->set_disable_3d(true);
+
+	Ref<World2D> world;
+	world.instantiate();
+	viewport->set_world_2d(world);
+	add_child(viewport, false, Node::INTERNAL_MODE_FRONT);
+
+	Node2D *container = memnew(Node2D);
+	container->set_name(vformat("MaskCanvas%d", mask_viewports.size()));
+	viewport->add_child(container);
+
+	mask_viewports.push_back(viewport);
+	mask_containers.push_back(container);
+}
+
+void Live2DModelInstance::_create_renderer() {
+	ERR_FAIL_COND(!user_model);
+
+	Live2DRenderContext render_context;
+	render_context.base_rid = get_canvas_item();
+	for (int32_t i = 0; i < mask_viewports.size(); ++i) {
+		render_context.mask_viewport_rids.push_back(mask_viewports[i]->get_viewport_rid());
+		render_context.mask_container_rids.push_back(mask_containers[i]->get_canvas_item());
+	}
+	render_context.blend_viewport_rid = blend_viewport->get_viewport_rid();
+	render_context.blend_container_rid = blend_container->get_canvas_item();
+	for (const Ref<Texture2D> &tex : textures) {
+		render_context.texture_rids.push_back(tex->get_rid());
+	}
+
+	user_model->create_renderer(render_context);
+	user_model->update_mask_size(get_mask_size());
+}
+
+void Live2DModelInstance::_sync_blend_viewport_configs() {
+	Viewport *viewport = get_viewport();
+
+	if (blend_viewport->get_msaa_2d() != viewport->get_msaa_2d()) {
+		blend_viewport->set_msaa_2d(viewport->get_msaa_2d());
+	}
+	if (blend_viewport->is_using_hdr_2d() != viewport->is_using_hdr_2d()) {
+		blend_viewport->set_use_hdr_2d(viewport->is_using_hdr_2d());
+	}
+	if (blend_viewport->is_snap_2d_transforms_to_pixel_enabled() != viewport->is_snap_2d_transforms_to_pixel_enabled()) {
+		blend_viewport->set_snap_2d_transforms_to_pixel(viewport->is_snap_2d_transforms_to_pixel_enabled());
+	}
+	if (blend_viewport->is_snap_2d_vertices_to_pixel_enabled() != viewport->is_snap_2d_vertices_to_pixel_enabled()) {
+		blend_viewport->set_snap_2d_vertices_to_pixel(viewport->is_snap_2d_vertices_to_pixel_enabled());
+	}
+	if (blend_viewport->get_default_canvas_item_texture_filter() != viewport->get_default_canvas_item_texture_filter()) {
+		blend_viewport->set_default_canvas_item_texture_filter(viewport->get_default_canvas_item_texture_filter());
+	}
+}
+
+#ifdef DEBUG_ENABLED
+#ifdef GDEXTENSION
+void Live2DModelInstance::_update_bounds_mesh() {
+	if (!Engine::get_singleton()->is_editor_hint() && !Engine::get_singleton()->is_embedded_in_editor()) {
+		return;
+	}
+
+	const Rect2 rect = get_local_rect();
+	if (rect == last_local_rect) {
+		return;
+	}
+	last_local_rect = rect;
+
+	if (!bounds_mesh.is_valid()) {
+		bounds_mesh.instantiate();
+		set_mesh(bounds_mesh);
+	}
+
+	bounds_mesh->clear_surfaces();
+	if (!rect.has_area()) {
+		return;
+	}
+
+	const Vector2 &pos = rect.position;
+	const Vector2 &size = rect.size;
+
+	PackedVector2Array vertices;
+	vertices.resize(6);
+	Vector2 *vtx_w = vertices.ptrw();
+	vtx_w[0] = pos;
+	vtx_w[1] = pos + Vector2(size.x, 0.0f);
+	vtx_w[2] = pos + size;
+	vtx_w[3] = pos;
+	vtx_w[4] = pos + size;
+	vtx_w[5] = pos + Vector2(0.0f, size.y);
+
+	PackedColorArray colors;
+	colors.resize(6);
+	Color *color_w = colors.ptrw();
+	for (int i = 0; i < 6; ++i) {
+		color_w[i] = Color(1.0f, 1.0f, 1.0f, 0.0f);
+	}
+
+	Array arrays;
+	arrays.resize(Mesh::ARRAY_MAX);
+	arrays[Mesh::ARRAY_VERTEX] = vertices;
+	arrays[Mesh::ARRAY_COLOR] = colors;
+
+	bounds_mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+}
+#elif defined(GODOT_MODULE)
+Rect2 Live2DModelInstance::_edit_get_rect() const {
+	return get_local_rect();
+}
+
+bool Live2DModelInstance::_edit_use_rect() const {
+	return true;
+}
+#endif
+#endif
+
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!user_model);
 
 	String path = p_model_entry_path;
 	if (path.begins_with("uid://")) {
-		path = ResourceUID::uid_to_path(path);
+		path = ResourceUID::get_singleton()->get_id_path(ResourceUID::get_singleton()->text_to_id(path));
 	}
 	if (path == model_entry_path) {
 		return;
@@ -383,6 +540,8 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!setting);
 
 	const String model_dir = path.get_base_dir();
+
+	user_model->delete_renderer();
 
 	_setup_moc_file(model_dir);
 	ERR_FAIL_COND(!user_model->get_model());
@@ -401,16 +560,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 	_update_model_properties();
 
-	Live2DRenderContext render_context;
-	render_context.base_rid = get_canvas_item();
-	render_context.mask_viewport_rid = mask_viewport->get_viewport_rid();
-	render_context.mask_container_rid = mask_container->get_canvas_item();
-	for (const Ref<Texture2D> &tex : textures) {
-		render_context.texture_rids.push_back(tex->get_rid());
-	}
-
-	user_model->create_renderer(render_context);
-	user_model->update_mask_size(mask_viewport->get_size());
+	_create_renderer();
 
 	set_process(true);
 
@@ -423,14 +573,30 @@ String Live2DModelInstance::get_model_entry() const {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
-	mask_viewport->set_size(p_size);
+	for (SubViewport *mask_viewport : mask_viewports) {
+		mask_viewport->set_size(p_size);
+	}
 
 	ERR_FAIL_COND(!user_model);
 	user_model->update_mask_size(p_size);
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
-	return mask_viewport->get_size();
+	if (mask_viewports.is_empty()) {
+		return Vector2i();
+	}
+	return mask_viewports[0]->get_size();
+}
+
+Rect2 Live2DModelInstance::get_local_rect() const {
+	if (!user_model) {
+		return Rect2();
+	}
+	return user_model->get_local_rect();
+}
+
+Transform2D Live2DModelInstance::get_local_to_viewport() const {
+	return get_viewport_transform() * get_global_transform();
 }
 
 Ref<Live2DMocFile> Live2DModelInstance::get_moc_file() const {
@@ -527,27 +693,38 @@ void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
 	}
 }
 
+void Live2DModelInstance::_validate_property(PropertyInfo &p_property) const {
+	static const StringName mesh_name = "mesh";
+	static const StringName texture_name = "texture";
+
+	if (p_property.name == mesh_name || p_property.name == texture_name) {
+		p_property.usage = PROPERTY_USAGE_NONE;
+	}
+}
+
 Live2DModelInstance::Live2DModelInstance(bool p_is_importing) {
 	is_importing = p_is_importing;
 
 	user_model = memnew(Live2DUserModel);
 
-	mask_viewport = memnew(SubViewport);
-	mask_viewport->set_name("Live2DMaskViewport");
-	mask_viewport->set_size(Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE));
-	mask_viewport->set_update_mode(SubViewport::UPDATE_ALWAYS);
-	mask_viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
-	mask_viewport->set_transparent_background(false);
-	mask_viewport->set_disable_3d(true);
+	_create_mask_viewports();
 
-	Ref<World2D> mask_world;
-	mask_world.instantiate();
-	mask_viewport->set_world_2d(mask_world);
-	add_child(mask_viewport, false, Node::INTERNAL_MODE_FRONT);
+	blend_viewport = memnew(SubViewport);
+	blend_viewport->set_name("Live2DBlendViewport");
+	blend_viewport->set_size(Vector2i(2, 2));
+	blend_viewport->set_update_mode(SubViewport::UPDATE_DISABLED);
+	blend_viewport->set_clear_mode(SubViewport::CLEAR_MODE_ALWAYS);
+	blend_viewport->set_transparent_background(true);
+	blend_viewport->set_disable_3d(true);
 
-	mask_container = memnew(Node2D);
-	mask_container->set_name("MaskCanvas");
-	mask_viewport->add_child(mask_container);
+	Ref<World2D> blend_world;
+	blend_world.instantiate();
+	blend_viewport->set_world_2d(blend_world);
+	add_child(blend_viewport, false, Node::INTERNAL_MODE_FRONT);
+
+	blend_container = memnew(Node2D);
+	blend_container->set_name("BlendCanvas");
+	blend_viewport->add_child(blend_container);
 }
 
 Live2DModelInstance::~Live2DModelInstance() {

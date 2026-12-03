@@ -36,12 +36,7 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 		return;
 	}
 
-	for (int32_t ci = 0; ci < curves.size(); ++ci) {
-		if (curves[ci].get_type() != Variant::DICTIONARY) {
-			continue;
-		}
-
-		const Dictionary curve = curves[ci];
+	for (const Dictionary curve : curves) {
 		const String id = curve.get("Id", "");
 		const String target = curve.get("Target", "");
 		const Array segments = curve.get("Segments", Array());
