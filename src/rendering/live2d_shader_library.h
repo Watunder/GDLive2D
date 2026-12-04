@@ -9,7 +9,7 @@ using namespace godot;
 
 namespace Live2DShaderLibrary {
 
-Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked);
+Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked, bool p_source_pma = false);
 
 Ref<Shader> get_mask_shader();
 

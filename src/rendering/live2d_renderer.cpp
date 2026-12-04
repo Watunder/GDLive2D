@@ -1,7 +1,6 @@
 #include "live2d_renderer.h"
 
 #ifdef GDEXTENSION
-#include <godot_cpp/core/print_string.hpp>
 #include <godot_cpp/classes/mesh.hpp>
 #include <godot_cpp/classes/rendering_server.hpp>
 using namespace godot;
@@ -434,12 +433,15 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 
 		const bool is_using_masking = mask_counts && mask_counts[oi] > 0 && offscreen_masks.target_valid;
 		Live2DClippingContext *mask_context = is_using_masking ? offscreen_masks.manager->get_context_for_offscreen(oi) : nullptr;
-		const Ref<Shader> blend_shader = Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, mask_context != nullptr);
+		// Cubism offscreen textures use premultiplied alpha.
+		const Ref<Shader> blend_shader = Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, mask_context != nullptr, true);
 		ERR_FAIL_COND(!blend_shader.is_valid());
 
 		Ref<ShaderMaterial> material;
 		material.instantiate();
 		material->set_shader(blend_shader);
+		material->set_shader_parameter("source_pma", true);
+
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
 		const bool is_masked = Live2DShaderLibrary::is_masked(blend_shader);
@@ -627,6 +629,7 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 		Ref<ShaderMaterial> material;
 		material.instantiate();
 		material->set_shader(blend_shader);
+		material->set_shader_parameter("source_pma", false);
 
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
@@ -990,8 +993,8 @@ void Live2DRenderer::_update_offscreen_viewports(Csm::CubismModel &p_model, cons
 		rs->canvas_item_set_visible(o.output_rid, false);
 		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_DISABLED);
 
-		const float opacity = p_model.GetOffscreenOpacity(o.offscreen_index);
-		rs->canvas_item_set_modulate(o.output_rid, Color(1, 1, 1, CLAMP(opacity, 0.0f, 1.0f)));
+		const float opacity = CLAMP(p_model.GetOffscreenOpacity(o.offscreen_index), 0.0f, 1.0f);
+		rs->canvas_item_set_modulate(o.output_rid, Color(opacity, opacity, opacity, opacity));
 
 		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetOffscreenMultiplyColor(o.offscreen_index);
 		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetOffscreenScreenColor(o.offscreen_index);
