@@ -38,6 +38,13 @@ Live2DClippingContext *Live2DClippingManager::get_context_for_drawable(int32_t p
 	return _clippingContextListForDraw[p_drawable_index];
 }
 
+Live2DClippingContext *Live2DClippingManager::get_context_for_offscreen(int32_t p_offscreen_index) const {
+	if (p_offscreen_index < 0 || p_offscreen_index >= static_cast<int32_t>(_clippingContextListForOffscreen.GetSize())) {
+		return nullptr;
+	}
+	return _clippingContextListForOffscreen[p_offscreen_index];
+}
+
 void Live2DClippingManager::setup_clipping_context(Csm::CubismModel &p_model, Csm::Rendering::CubismRenderer::DrawableObjectType p_type) {
 	Csm::csmInt32 using_clip_count = 0;
 	for (Csm::csmUint32 i = 0; i < _clippingContextListForMask.GetSize(); ++i) {

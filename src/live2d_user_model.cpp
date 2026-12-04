@@ -127,6 +127,11 @@ bool Live2DUserModel::is_using_masking() const {
 	return using_masking;
 }
 
+bool Live2DUserModel::is_using_masking_for_offscreen() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking_for_offscreen;
+}
+
 bool Live2DUserModel::is_blend_mode_enabled() const {
 	ERR_FAIL_COND_V(!model, false);
 	return model->IsBlendModeEnabled();
@@ -187,6 +192,7 @@ void Live2DUserModel::load_model_from_moc3(const PackedByteArray &p_moc_data) {
 	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
 
 	using_masking = model->IsUsingMasking();
+	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
 }
 
 Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
@@ -316,9 +322,10 @@ void Live2DUserModel::draw() {
 	renderer->draw_model(*model);
 }
 
-void Live2DUserModel::post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect) {
+void Live2DUserModel::post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid) {
+	ERR_FAIL_COND(!model);
 	ERR_FAIL_COND(!renderer);
-	renderer->post_draw(p_local_to_viewport, p_visible_rect);
+	renderer->post_draw(*model, p_local_to_viewport, p_visible_rect, p_root_viewport_rid);
 }
 
 Rect2 Live2DUserModel::get_local_rect() const {

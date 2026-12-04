@@ -33,8 +33,12 @@ private:
 	Live2DUserModel *user_model = nullptr;
 
 	AnimationPlayer *animation_player = nullptr;
-	Vector<SubViewport *> mask_viewports;
-	Vector<Node2D *> mask_containers;
+	Vector<SubViewport *> drwable_mask_viewports;
+	Vector<Node2D *> drawable_mask_containers;
+	Vector<SubViewport *> offscreen_mask_viewports;
+	Vector<Node2D *> offscreen_mask_containers;
+	Vector<SubViewport *> offscreen_viewports;
+	Vector<Node2D *> offscreen_containers;
 	SubViewport *blend_viewport = nullptr;
 	Node2D *blend_container = nullptr;
 
@@ -59,10 +63,12 @@ private:
 	Size2 _get_screen_size();
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
 
-	void _create_mask_viewports();
+	void _create_drawable_mask_viewport();
+	void _create_offscreen_mask_viewport();
+	void _create_offscreen_viewport();
 	void _create_renderer();
 
-	void _sync_blend_viewport_configs();
+	void _sync_viewport_configs();
 
 #ifdef DEBUG_ENABLED
 #ifdef GDEXTENSION

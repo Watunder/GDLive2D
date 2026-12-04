@@ -23,8 +23,12 @@ class Live2DBlendTarget;
 
 struct Live2DRenderContext {
 	RID base_rid;
-	Vector<RID> mask_viewport_rids;
-	Vector<RID> mask_container_rids;
+	Vector<RID> drawable_mask_viewport_rids;
+	Vector<RID> drawable_mask_container_rids;
+	Vector<RID> offscreen_mask_viewport_rids;
+	Vector<RID> offscreen_mask_container_rids;
+	Vector<RID> offscreen_viewport_rids;
+	Vector<RID> offscreen_container_rids;
 	RID blend_viewport_rid;
 	RID blend_container_rid;
 	Vector<RID> texture_rids;
@@ -69,6 +73,7 @@ public:
 
 	struct DrawableRenderData {
 		int32_t drawable_index = -1;
+		int32_t parent_offscreen_index = -1;
 		int32_t draw_index = 0;
 
 		RID canvas_item_rid;
@@ -87,6 +92,23 @@ public:
 		}
 	};
 
+	struct OffscreenRenderData {
+		int32_t offscreen_index = -1;
+		int32_t parent_offscreen_index = -1;
+		int32_t draw_index = 0;
+
+		RID offscreen_viewport_rid;
+		RID offscreen_container_rid;
+		RID offscreen_texture_rid;
+		RID output_rid;
+
+		Ref<ShaderMaterial> material;
+		bool is_masked = false;
+		bool requires_backbuffer = false;
+
+		Live2DRectAccumulator local_rect_accumulator;
+	};
+
 	struct MaskSourceRenderData {
 		int32_t drawable_index = -1;
 
@@ -101,7 +123,15 @@ public:
 		Vector<MaskSourceRenderData> sources;
 
 		Ref<ShaderMaterial> material;
-		Vector<Ref<ShaderMaterial>> drawable_materials;
+		Vector<Ref<ShaderMaterial>> target_materials;
+	};
+
+	struct MaskRenderState {
+		Live2DClippingManager *manager = nullptr;
+		Vector<ClippingHolder> holders;
+		Vector<RID> background_rids;
+		Vector<RID> texture_rids;
+		bool target_valid = false;
 	};
 
 private:
@@ -110,10 +140,12 @@ private:
 	PackedFloat32Array mvp_matrix;
 
 	Vector<DrawableRenderData> drawables;
+	Vector<OffscreenRenderData> offscreens;
+	Vector<int32_t> offscreen_render_sequence;
 	Vector<int32_t> prev_render_orders;
 
-	Live2DClippingManager *clipping_manager = nullptr;
-	Vector<ClippingHolder> clipping_holders;
+	MaskRenderState drawable_masks;
+	MaskRenderState offscreen_masks;
 
 	Live2DBlendTarget *blend_target = nullptr;
 
@@ -121,20 +153,26 @@ private:
 
 	RID model_output_rid;
 
-	Vector<RID> mask_background_rids;
-	Vector<RID> mask_texture_rids;
-	const int32_t mask_viewport_count;
-	const bool mask_target_valid;
+	void _release_masks(MaskRenderState &r_state);
+	void _build_masks(Csm::CubismModel &p_model, MaskRenderState &r_state, const Vector<RID> &p_viewport_rids, const Vector<RID> &p_container_rids);
 
-	void _release_masks();
-	void _build_masks(Csm::CubismModel &p_model);
+	void _update_mask_sources(Csm::CubismModel &p_model, MaskRenderState &r_state, Csm::Rendering::CubismRenderer::DrawableObjectType p_type);
+	void _update_mask_texture(MaskRenderState &r_state, const Vector<RID> &p_viewport_rids);
 
-	void _update_mask_sources(Csm::CubismModel &p_model);
-	void _update_mask_texture();
+	void _resolve_render_groups(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents);
+
+	void _release_offscreens();
+	void _build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices);
+	void _sort_offscreen_render_sequence();
+	void _update_offscreen_viewport_order(const RID &p_root_viewport_rid);
+	void _update_offscreen_viewports(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
 
 	void _release_drawables();
-	void _build_drawables(Csm::CubismModel &p_model);
-	void _update_render_order(Csm::CubismModel &p_model);
+	void _build_drawables(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices);
+
+	void _cache_render_orders(const Csm::csmInt32 *p_render_orders, int32_t p_total_count);
+	void _update_render_orders(Csm::CubismModel &p_model);
+	void _set_mask_clip_parameters(const Ref<ShaderMaterial> &p_material, Live2DClippingManager *p_manager, const Live2DClippingContext *p_context, const Transform2D *p_output_transform = nullptr);
 
 	void _render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable);
 
@@ -150,7 +188,7 @@ public:
 
 	void pre_draw();
 	void draw_model(Csm::CubismModel &p_model);
-	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
+	void post_draw(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid);
 
 	Rect2 get_local_rect() const;
 };
