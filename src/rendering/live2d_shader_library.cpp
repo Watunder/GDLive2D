@@ -19,21 +19,21 @@ render_mode blend_premul_alpha;
 #endif
 
 uniform bool source_pma = false;
-uniform vec4 multiply_color;
-uniform vec4 screen_color;
+uniform vec4 multiply_color = vec4(1.0);
+uniform vec4 screen_color = vec4(0.0);
 
 #ifdef CUSTOM_BLEND_MODE
 uniform sampler2D blend_texture : hint_screen_texture, repeat_disable, filter_nearest;
-uniform int color_blend_mode;
-uniform int alpha_blend_mode;
+uniform int color_blend_mode = 0;
+uniform int alpha_blend_mode = 0;
 #endif
 
 #ifdef MASKED
 uniform sampler2D mask_texture : filter_linear, repeat_disable;
-uniform vec4 mask_channel;
-uniform bool mask_inverted;
-uniform vec4 clip_row0;
-uniform vec4 clip_row1;
+uniform bool mask_inverted = false;
+uniform vec4 mask_channel = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 clip_row0 = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 clip_row1 = vec4(0.0, 1.0, 0.0, 0.0);
 varying vec2 mask_uv;
 #endif
 
@@ -279,9 +279,9 @@ constexpr const char *LIVE2D_SETUP_MASK_SOURCE = R"(
 shader_type canvas_item;
 render_mode blend_mul;
 
-uniform vec4 channel_flag;
-uniform vec4 layout_bounds;
-uniform vec2 mask_size;
+uniform vec4 channel_flag = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 layout_bounds = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec2 mask_size = vec2(1.0);
 
 void fragment() {
     vec2 position = VERTEX / mask_size;
