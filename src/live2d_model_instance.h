@@ -4,10 +4,8 @@
 #include <godot_cpp/classes/animation_player.hpp>
 #include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/mesh_instance2d.hpp>
-#include <godot_cpp/classes/node2d.hpp>
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/resource_format_loader.hpp>
-#include <godot_cpp/classes/sub_viewport.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
 #include <godot_cpp/variant/variant.hpp>
 using namespace godot;
@@ -15,9 +13,7 @@ using namespace godot;
 #include "core/io/resource_loader.h"
 #include "core/variant/variant.h"
 #include "scene/2d/mesh_instance_2d.h"
-#include "scene/2d/node_2d.h"
 #include "scene/animation/animation_player.h"
-#include "scene/main/viewport.h"
 #include "scene/resources/mesh.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/texture.h"
@@ -25,6 +21,7 @@ using namespace godot;
 
 #include "live2d_moc_file.h"
 #include "live2d_user_model.h"
+#include "utils/viewport_group.h"
 
 class Live2DModelInstance : public MeshInstance2D {
 	GDCLASS(Live2DModelInstance, MeshInstance2D);
@@ -33,14 +30,10 @@ private:
 	Live2DUserModel *user_model = nullptr;
 
 	AnimationPlayer *animation_player = nullptr;
-	Vector<SubViewport *> drwable_mask_viewports;
-	Vector<Node2D *> drawable_mask_containers;
-	Vector<SubViewport *> offscreen_mask_viewports;
-	Vector<Node2D *> offscreen_mask_containers;
-	Vector<SubViewport *> offscreen_viewports;
-	Vector<Node2D *> offscreen_containers;
-	SubViewport *blend_viewport = nullptr;
-	Node2D *blend_container = nullptr;
+	ViewportGroup blend_group;
+	ViewportGroup drawable_mask_group;
+	ViewportGroup offscreen_mask_group;
+	ViewportGroup offscreen_group;
 
 	String model_entry_path;
 
@@ -63,9 +56,6 @@ private:
 	Size2 _get_screen_size();
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
 
-	void _create_drawable_mask_viewport();
-	void _create_offscreen_mask_viewport();
-	void _create_offscreen_viewport();
 	void _create_renderer();
 
 	void _sync_viewport_configs();
