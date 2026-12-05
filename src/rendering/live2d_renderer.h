@@ -99,7 +99,6 @@ public:
 
 		RID offscreen_viewport_rid;
 		RID offscreen_container_rid;
-		RID offscreen_texture_rid;
 		RID output_rid;
 
 		Ref<ShaderMaterial> material;
@@ -128,9 +127,12 @@ public:
 
 	struct MaskRenderState {
 		Live2DClippingManager *manager = nullptr;
+
 		Vector<ClippingHolder> holders;
+
 		Vector<RID> background_rids;
 		Vector<RID> texture_rids;
+
 		bool target_valid = false;
 	};
 
@@ -141,8 +143,9 @@ private:
 
 	Vector<DrawableRenderData> drawables;
 	Vector<OffscreenRenderData> offscreens;
-	Vector<int32_t> offscreen_render_sequence;
+
 	Vector<int32_t> prev_render_orders;
+	Vector<int32_t> offscreen_pass_orders;
 
 	MaskRenderState drawable_masks;
 	MaskRenderState offscreen_masks;
@@ -153,26 +156,28 @@ private:
 
 	RID model_output_rid;
 
+	void _setup_render_parents(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents);
+
 	void _release_masks(MaskRenderState &r_state);
 	void _build_masks(Csm::CubismModel &p_model, MaskRenderState &r_state, const Vector<RID> &p_viewport_rids, const Vector<RID> &p_container_rids);
 
 	void _update_mask_sources(Csm::CubismModel &p_model, MaskRenderState &r_state, Csm::Rendering::CubismRenderer::DrawableObjectType p_type);
 	void _update_mask_texture(MaskRenderState &r_state, const Vector<RID> &p_viewport_rids);
 
-	void _resolve_render_groups(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents);
+	void _mat_set_clip_params(const Ref<ShaderMaterial> &p_material, const Live2DClippingContext *p_context, const Transform2D &p_transform = Transform2D());
 
 	void _release_offscreens();
-	void _build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices);
-	void _sort_offscreen_render_sequence();
-	void _update_offscreen_viewport_order(const RID &p_root_viewport_rid);
-	void _update_offscreen_viewports(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
+	void _build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_offscreen_parents);
+
+	void _sort_offscreen_pass_orders();
+	void _sort_offscreen_viewports(const RID &p_root_viewport_rid);
+	void _render_offscreens(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
 
 	void _release_drawables();
-	void _build_drawables(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices);
+	void _build_drawables(Csm::CubismModel &p_model, const Vector<int32_t> &p_drawable_parents);
 
 	void _cache_render_orders(const Csm::csmInt32 *p_render_orders, int32_t p_total_count);
 	void _update_render_orders(Csm::CubismModel &p_model);
-	void _set_mask_clip_parameters(const Ref<ShaderMaterial> &p_material, Live2DClippingManager *p_manager, const Live2DClippingContext *p_context, const Transform2D *p_output_transform = nullptr);
 
 	void _render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable);
 

@@ -42,17 +42,6 @@ void _encode_vertex_buffer(PackedByteArray &r_buffer, int32_t p_vertex_index, fl
 	memcpy(r_buffer.ptrw() + p_vertex_index * sizeof(Vertex), &vertex, sizeof(vertex));
 }
 
-int32_t _find_parent_offscreen(int32_t p_part_index, const Vector<int32_t> &p_part_to_offscreen, const Csm::csmInt32 *p_part_parent_indices) {
-	while (p_part_index >= 0 && p_part_index < p_part_to_offscreen.size()) {
-		const int32_t offscreen_index = p_part_to_offscreen[p_part_index];
-		if (offscreen_index >= 0) {
-			return offscreen_index;
-		}
-		p_part_index = p_part_parent_indices[p_part_index];
-	}
-	return -1;
-}
-
 // ARRAY_VERTEX / ARRAY_TEX_UV / ARRAY_INDEX
 Array _create_drawable_mesh_arrays(const Csm::CubismModel &p_model, int32_t p_drawable_index) {
 	const Csm::csmInt32 vcount = p_model.GetDrawableVertexCount(p_drawable_index);
@@ -113,6 +102,57 @@ void _free_rid(const RID &p_rid) {
 }
 
 } // namespace
+
+void Live2DRenderer::_setup_render_parents(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents) {
+	const Csm::csmInt32 drawable_count = p_model.GetDrawableCount();
+	const Csm::csmInt32 offscreen_count = p_model.GetOffscreenCount();
+
+	r_offscreen_parents.resize(offscreen_count);
+	r_offscreen_parents.fill(-1);
+	r_drawable_parents.resize(drawable_count);
+	r_drawable_parents.fill(-1);
+
+	if (offscreen_count <= 0) {
+		return;
+	}
+
+	const Csm::csmInt32 part_count = p_model.GetPartCount();
+	const Csm::csmInt32 *part_parent_indices = p_model.GetPartParentPartIndices();
+	const Csm::csmInt32 *offscreen_owner_indices = p_model.GetOffscreenOwnerIndices();
+	ERR_FAIL_COND(part_count <= 0);
+	ERR_FAIL_COND(!part_parent_indices || !offscreen_owner_indices);
+
+	Vector<int32_t> part_to_offscreen;
+	part_to_offscreen.resize(part_count);
+	part_to_offscreen.fill(-1);
+
+	for (int32_t oi = 0; oi < offscreen_count; ++oi) {
+		const int32_t owner_part = offscreen_owner_indices[oi];
+		ERR_CONTINUE(owner_part < 0 || owner_part >= part_count);
+		part_to_offscreen.write[owner_part] = oi;
+	}
+
+	const auto find_parent_offscreen = [&part_to_offscreen, part_parent_indices](int32_t p_part_index) {
+		while (p_part_index >= 0 && p_part_index < part_to_offscreen.size()) {
+			const int32_t offscreen_index = part_to_offscreen[p_part_index];
+			if (offscreen_index >= 0) {
+				return offscreen_index;
+			}
+			p_part_index = part_parent_indices[p_part_index];
+		}
+		return -1;
+	};
+
+	for (int32_t oi = 0; oi < offscreen_count; ++oi) {
+		const int32_t owner_part = offscreen_owner_indices[oi];
+		ERR_CONTINUE(owner_part < 0 || owner_part >= part_count);
+		r_offscreen_parents.write[oi] = find_parent_offscreen(part_parent_indices[owner_part]);
+	}
+
+	for (int32_t di = 0; di < drawable_count; ++di) {
+		r_drawable_parents.write[di] = find_parent_offscreen(p_model.GetDrawableParentPartIndex(di));
+	}
+}
 
 void Live2DRenderer::_release_masks(MaskRenderState &r_state) {
 	for (ClippingHolder &holder : r_state.holders) {
@@ -330,44 +370,40 @@ void Live2DRenderer::_update_mask_sources(Csm::CubismModel &p_model, MaskRenderS
 	}
 }
 
-void Live2DRenderer::_resolve_render_groups(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents) {
-	const Csm::csmInt32 drawable_count = p_model.GetDrawableCount();
-	const Csm::csmInt32 offscreen_count = p_model.GetOffscreenCount();
+void Live2DRenderer::_mat_set_clip_params(const Ref<ShaderMaterial> &p_material, const Live2DClippingContext *p_context, const Transform2D &p_transform) {
+	ERR_FAIL_COND(!p_material.is_valid());
+	ERR_FAIL_COND(!p_context || !p_context->get_clipping_manager());
 
-	r_offscreen_parents.resize(offscreen_count);
-	r_offscreen_parents.fill(-1);
-	r_drawable_parents.resize(drawable_count);
-	r_drawable_parents.fill(-1);
+	Csm::CubismMatrix44 mvp_transform;
+	mvp_transform.SetMatrix(mvp_matrix.ptrw());
+	Csm::CubismMatrix44 inverse = mvp_transform.GetInvert();
 
-	if (offscreen_count <= 0) {
-		return;
+	Csm::CubismMatrix44 clip_matrix(p_context->_matrixForDraw);
+	clip_matrix.MultiplyByMatrix(&inverse);
+	Csm::csmFloat32 *clip = clip_matrix.GetArray();
+	for (int32_t row = 4; row < 8; ++row) {
+		clip[row] = -clip[row];
 	}
 
-	const Csm::csmInt32 part_count = p_model.GetPartCount();
-	const Csm::csmInt32 *part_parent_indices = p_model.GetPartParentPartIndices();
-	const Csm::csmInt32 *offscreen_owner_indices = p_model.GetOffscreenOwnerIndices();
-	ERR_FAIL_COND(part_count <= 0);
-	ERR_FAIL_COND(!part_parent_indices || !offscreen_owner_indices);
-
-	Vector<int32_t> part_to_offscreen;
-	part_to_offscreen.resize(part_count);
-	part_to_offscreen.fill(-1);
-
-	for (int32_t oi = 0; oi < offscreen_count; ++oi) {
-		const int32_t owner_part = offscreen_owner_indices[oi];
-		ERR_CONTINUE(owner_part < 0 || owner_part >= part_count);
-		part_to_offscreen.write[owner_part] = oi;
+	Vector4 row0(clip[0], clip[4], clip[8], clip[12]);
+	Vector4 row1(clip[1], clip[5], clip[9], clip[13]);
+	if (p_transform != Transform2D()) {
+		const Transform2D &transform = p_transform;
+		auto compose = [&transform](const Vector4 &p_row) {
+			return Vector4(
+					p_row.x * transform[0].x + p_row.y * transform[0].y,
+					p_row.x * transform[1].x + p_row.y * transform[1].y,
+					p_row.z,
+					p_row.x * transform[2].x + p_row.y * transform[2].y + p_row.w);
+		};
+		row0 = compose(row0);
+		row1 = compose(row1);
 	}
 
-	for (int32_t oi = 0; oi < offscreen_count; ++oi) {
-		const int32_t owner_part = offscreen_owner_indices[oi];
-		ERR_CONTINUE(owner_part < 0 || owner_part >= part_count);
-		r_offscreen_parents.write[oi] = _find_parent_offscreen(part_parent_indices[owner_part], part_to_offscreen, part_parent_indices);
-	}
-
-	for (int32_t di = 0; di < drawable_count; ++di) {
-		r_drawable_parents.write[di] = _find_parent_offscreen(p_model.GetDrawableParentPartIndex(di), part_to_offscreen, part_parent_indices);
-	}
+	const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = p_context->get_clipping_manager()->GetChannelFlagAsColor(p_context->_layoutChannelIndex);
+	p_material->set_shader_parameter("mask_channel", Vector4(channel->R, channel->G, channel->B, channel->A));
+	p_material->set_shader_parameter("clip_row0", row0);
+	p_material->set_shader_parameter("clip_row1", row1);
 }
 
 void Live2DRenderer::_release_offscreens() {
@@ -378,13 +414,13 @@ void Live2DRenderer::_release_offscreens() {
 		}
 	}
 	offscreens.clear();
-	offscreen_render_sequence.clear();
+	offscreen_pass_orders.clear();
 	for (ClippingHolder &holder : offscreen_masks.holders) {
 		holder.target_materials.clear();
 	}
 }
 
-void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices) {
+void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_offscreen_parents) {
 	_release_offscreens();
 
 	const Csm::csmInt32 offscreen_count = p_model.GetOffscreenCount();
@@ -407,15 +443,18 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 	for (int32_t oi = 0; oi < offscreen_count; ++oi) {
-		const int32_t draw_index = MAX(render_orders[drawable_count + oi], 0);
-		const int32_t parent_offscreen = p_parent_indices[oi];
+		const int32_t parent_offscreen = p_offscreen_parents[oi];
 		ERR_CONTINUE(parent_offscreen < -1 || parent_offscreen >= offscreen_count);
+
 		const RID parent_rid = parent_offscreen >= 0 ? render_context.offscreen_container_rids[parent_offscreen] : root_parent_rid;
 		ERR_CONTINUE(!parent_rid.is_valid());
 
 		RID canvas_item_rid = rs->canvas_item_create();
 		rs->canvas_item_set_parent(canvas_item_rid, parent_rid);
+
+		const int32_t draw_index = MAX(render_orders[drawable_count + oi], 0);
 		rs->canvas_item_set_draw_index(canvas_item_rid, draw_index);
+
 		rs->canvas_item_set_visible(canvas_item_rid, false);
 
 		const Csm::csmBlendMode blend_mode = p_model.GetOffscreenBlendModeType(oi);
@@ -433,20 +472,24 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 
 		const bool is_using_masking = mask_counts && mask_counts[oi] > 0 && offscreen_masks.target_valid;
 		Live2DClippingContext *mask_context = is_using_masking ? offscreen_masks.manager->get_context_for_offscreen(oi) : nullptr;
+
 		// Cubism offscreen textures use premultiplied alpha.
-		const Ref<Shader> blend_shader = Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, mask_context != nullptr, true);
+		const bool source_pma = true;
+
+		const Ref<Shader> blend_shader = Live2DShaderLibrary::get_blend_shader(color_blend, alpha_blend, mask_context != nullptr, source_pma);
 		ERR_FAIL_COND(!blend_shader.is_valid());
 
 		Ref<ShaderMaterial> material;
 		material.instantiate();
 		material->set_shader(blend_shader);
-		material->set_shader_parameter("source_pma", true);
+		material->set_shader_parameter("source_pma", source_pma);
 
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
 		const bool is_masked = Live2DShaderLibrary::is_masked(blend_shader);
 		if (is_masked) {
 			material->set_shader_parameter("mask_inverted", p_model.GetOffscreenInvertedMask(oi));
+
 			const int32_t mask_context_index = offscreen_masks.manager->get_mask_context_index(mask_context);
 			if (mask_context_index >= 0 && mask_context_index < offscreen_masks.holders.size()) {
 				offscreen_masks.holders.write[mask_context_index].target_materials.push_back(material);
@@ -480,39 +523,33 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 		offscreens.write[oi] = data;
 	}
 
-	_sort_offscreen_render_sequence();
+	_sort_offscreen_pass_orders();
 }
 
-void Live2DRenderer::_sort_offscreen_render_sequence() {
-	offscreen_render_sequence.resize(offscreens.size());
-	for (int32_t i = 0; i < offscreen_render_sequence.size(); ++i) {
-		offscreen_render_sequence.write[i] = i;
+void Live2DRenderer::_sort_offscreen_pass_orders() {
+	offscreen_pass_orders.resize(offscreens.size());
+	for (int32_t i = 0; i < offscreen_pass_orders.size(); ++i) {
+		offscreen_pass_orders.write[i] = i;
 	}
 
 	// Child groups have higher draw orders and must render before their parents.
-	for (int32_t i = 1; i < offscreen_render_sequence.size(); ++i) {
-		const int32_t current = offscreen_render_sequence[i];
-		int32_t insert_at = i;
-		while (insert_at > 0) {
-			const int32_t previous = offscreen_render_sequence[insert_at - 1];
-			const OffscreenRenderData &a = offscreens[previous];
-			const OffscreenRenderData &b = offscreens[current];
-			if (a.draw_index > b.draw_index || (a.draw_index == b.draw_index && a.offscreen_index < b.offscreen_index)) {
-				break;
-			}
-			offscreen_render_sequence.write[insert_at] = previous;
-			--insert_at;
+	auto comparator = [this](int32_t p_lhs, int32_t p_rhs) {
+		const OffscreenRenderData &a = offscreens[p_lhs];
+		const OffscreenRenderData &b = offscreens[p_rhs];
+		if (a.draw_index != b.draw_index) {
+			return a.draw_index > b.draw_index;
 		}
-		offscreen_render_sequence.write[insert_at] = current;
-	}
+		return a.offscreen_index < b.offscreen_index;
+	};
+	offscreen_pass_orders.sort_custom<decltype(comparator)>(comparator);
 }
 
-void Live2DRenderer::_update_offscreen_viewport_order(const RID &p_root_viewport_rid) {
-	if (offscreen_render_sequence.is_empty() || !p_root_viewport_rid.is_valid()) {
-		return;
-	}
+void Live2DRenderer::_sort_offscreen_viewports(const RID &p_root_viewport_rid) {
+	ERR_FAIL_COND(!p_root_viewport_rid.is_valid());
+	ERR_FAIL_COND(offscreen_pass_orders.is_empty());
 
 	RenderingServer *rs = RenderingServer::get_singleton();
+
 	RID next = p_root_viewport_rid;
 	if (blend_target) {
 		rs->viewport_set_parent_viewport(render_context.blend_viewport_rid, p_root_viewport_rid);
@@ -520,13 +557,87 @@ void Live2DRenderer::_update_offscreen_viewport_order(const RID &p_root_viewport
 	}
 
 	// The engine renders child viewports before their parents.
-	for (int32_t i = offscreen_render_sequence.size() - 1; i >= 0; --i) {
-		const RID viewport_rid = offscreens[offscreen_render_sequence[i]].offscreen_viewport_rid;
+	for (int32_t i = offscreen_pass_orders.size() - 1; i >= 0; --i) {
+		const RID viewport_rid = offscreens[offscreen_pass_orders[i]].offscreen_viewport_rid;
 		if (!viewport_rid.is_valid()) {
 			continue;
 		}
 		rs->viewport_set_parent_viewport(viewport_rid, next);
 		next = viewport_rid;
+	}
+}
+
+void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect) {
+	RenderingServer *rs = RenderingServer::get_singleton();
+
+	const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
+
+	for (const int32_t oi : offscreen_pass_orders) {
+		const OffscreenRenderData &o = offscreens[oi];
+		if (!o.offscreen_viewport_rid.is_valid() || !o.offscreen_container_rid.is_valid() || !o.output_rid.is_valid()) {
+			continue;
+		}
+
+		rs->canvas_item_set_visible(o.output_rid, false);
+		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_DISABLED);
+
+		const float opacity = CLAMP(p_model.GetOffscreenOpacity(o.offscreen_index), 0.0f, 1.0f);
+		rs->canvas_item_set_modulate(o.output_rid, Color(opacity, opacity, opacity, opacity));
+
+		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetOffscreenMultiplyColor(o.offscreen_index);
+		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetOffscreenScreenColor(o.offscreen_index);
+		o.material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
+		o.material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
+
+		if (!o.local_rect_accumulator.valid || opacity <= 0.0f) {
+			continue;
+		}
+
+		const Rect2 local_rect = o.local_rect_accumulator.rect();
+		Rect2 rect = p_local_to_viewport.xform(local_rect).grow(2.0f);
+		if (p_visible_rect.has_area()) {
+			rect = rect.intersection(p_visible_rect);
+		}
+		if (!rect.has_area()) {
+			continue;
+		}
+
+		constexpr float QUANT = 64.0f;
+		const Vector2 qmin = (rect.position / QUANT).floor() * QUANT;
+		const Vector2 qsize = (rect.get_end() / QUANT).ceil() * QUANT - qmin;
+		const Vector2i target_size = Vector2i(qsize.max(Vector2(1.0f, 1.0f)));
+		if (target_size.x <= 0 || target_size.y <= 0) {
+			continue;
+		}
+
+		rs->viewport_set_size(o.offscreen_viewport_rid, target_size.x, target_size.y);
+
+		const Transform2D &container_transform = Transform2D(0.0f, -qmin) * p_local_to_viewport;
+		rs->canvas_item_set_transform(o.offscreen_container_rid, container_transform);
+
+		const Transform2D &output_transform = p_local_to_viewport.affine_inverse() * Transform2D(0.0f, qmin);
+		rs->canvas_item_set_transform(o.output_rid, output_transform);
+
+		if (o.is_masked) {
+			Live2DClippingContext *mask_context = offscreen_masks.manager->get_context_for_offscreen(o.offscreen_index);
+			if (mask_context) {
+				_mat_set_clip_params(o.material, mask_context, output_transform);
+			}
+		}
+
+		const RID texture_rid = rs->viewport_get_texture(o.offscreen_viewport_rid);
+		if (!texture_rid.is_valid()) {
+			continue;
+		}
+
+		rs->canvas_item_clear(o.output_rid);
+		rs->canvas_item_add_texture_rect(o.output_rid, Rect2(Vector2(), target_size), texture_rid);
+		rs->canvas_item_set_visible(o.output_rid, true);
+		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_ONCE);
+
+		if (o.parent_offscreen_index >= 0 && o.parent_offscreen_index < offscreens.size()) {
+			offscreens.write[o.parent_offscreen_index].local_rect_accumulator.add(local_rect);
+		}
 	}
 }
 
@@ -541,14 +652,16 @@ void Live2DRenderer::_release_drawables() {
 			d.mesh_rid = RID();
 		}
 	}
+
 	drawables.clear();
 	prev_render_orders.clear();
+
 	for (ClippingHolder &holder : drawable_masks.holders) {
 		holder.target_materials.clear();
 	}
 }
 
-void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<int32_t> &p_parent_indices) {
+void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<int32_t> &p_drawable_parents) {
 	_release_drawables();
 
 	ERR_FAIL_COND(!drawable_masks.manager);
@@ -580,8 +693,9 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 		uint64_t surface_format = Mesh::ARRAY_FLAG_USE_DYNAMIC_UPDATE; // GL_DYNAMIC_DRAW
 		rs->mesh_add_surface_from_arrays(mesh_rid, RenderingServer::PRIMITIVE_TRIANGLES, mesh_arrays, Array(), Dictionary(), surface_format);
 
-		const int32_t parent_offscreen = p_parent_indices[di];
+		const int32_t parent_offscreen = p_drawable_parents[di];
 		ERR_CONTINUE(parent_offscreen < -1 || parent_offscreen >= offscreens.size());
+
 		const RID parent_rid = parent_offscreen >= 0 ? render_context.offscreen_container_rids[parent_offscreen] : root_parent_rid;
 		ERR_CONTINUE(!parent_rid.is_valid());
 
@@ -613,7 +727,6 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 		Ref<ShaderMaterial> material;
 		material.instantiate();
 		material->set_shader(blend_shader);
-		material->set_shader_parameter("source_pma", false);
 
 		rs->canvas_item_set_material(canvas_item_rid, material->get_rid());
 
@@ -643,7 +756,7 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 
 		DrawableRenderData data;
 		data.drawable_index = di;
-		data.parent_offscreen_index = p_parent_indices[di];
+		data.parent_offscreen_index = parent_offscreen;
 		data.draw_index = draw_index;
 		data.canvas_item_rid = canvas_item_rid;
 		data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(di));
@@ -701,46 +814,11 @@ void Live2DRenderer::_update_render_orders(Csm::CubismModel &p_model) {
 		o.draw_index = MAX(render_orders[drawable_count + o.offscreen_index], 0);
 		rs->canvas_item_set_draw_index(o.output_rid, o.draw_index);
 	}
-	_sort_offscreen_render_sequence();
+
 	drawables.sort();
+	_sort_offscreen_pass_orders();
 
 	_cache_render_orders(render_orders, total_count);
-}
-
-void Live2DRenderer::_set_mask_clip_parameters(const Ref<ShaderMaterial> &p_material, Live2DClippingManager *p_manager, const Live2DClippingContext *p_context, const Transform2D *p_output_transform) {
-	ERR_FAIL_COND(!p_material.is_valid() || !p_manager || !p_context);
-	ERR_FAIL_COND(mvp_matrix.size() != 16);
-
-	Csm::CubismMatrix44 mvp_transform;
-	mvp_transform.SetMatrix(mvp_matrix.ptrw());
-	Csm::CubismMatrix44 inverse = mvp_transform.GetInvert();
-
-	Csm::CubismMatrix44 clip_matrix(p_context->_matrixForDraw);
-	clip_matrix.MultiplyByMatrix(&inverse);
-	Csm::csmFloat32 *clip = clip_matrix.GetArray();
-	for (int32_t row = 4; row < 8; ++row) {
-		clip[row] = -clip[row];
-	}
-
-	Vector4 row0(clip[0], clip[4], clip[8], clip[12]);
-	Vector4 row1(clip[1], clip[5], clip[9], clip[13]);
-	if (p_output_transform) {
-		const Transform2D &transform = *p_output_transform;
-		auto compose = [&transform](const Vector4 &p_row) {
-			return Vector4(
-					p_row.x * transform[0].x + p_row.y * transform[0].y,
-					p_row.x * transform[1].x + p_row.y * transform[1].y,
-					p_row.z,
-					p_row.x * transform[2].x + p_row.y * transform[2].y + p_row.w);
-		};
-		row0 = compose(row0);
-		row1 = compose(row1);
-	}
-
-	const Csm::Rendering::CubismRenderer::CubismTextureColor *channel = p_manager->GetChannelFlagAsColor(p_context->_layoutChannelIndex);
-	p_material->set_shader_parameter("mask_channel", Vector4(channel->R, channel->G, channel->B, channel->A));
-	p_material->set_shader_parameter("clip_row0", row0);
-	p_material->set_shader_parameter("clip_row1", row1);
 }
 
 void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableRenderData &p_drawable) {
@@ -770,8 +848,8 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 		return;
 	}
 
-	const Csm::csmFloat32 *cubism_vertices = p_model.GetDrawableVertices(di);
-	if (!cubism_vertices) {
+	const Csm::csmFloat32 *vertices = p_model.GetDrawableVertices(di);
+	if (!vertices) {
 		return;
 	}
 
@@ -783,8 +861,8 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 
 	float min_x = 1e30f, min_y = 1e30f, max_x = -1e30f, max_y = -1e30f;
 	for (Csm::csmInt32 vi = 0; vi < vcount; ++vi) {
-		const Csm::csmFloat32 vx = cubism_vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep];
-		const Csm::csmFloat32 vy = cubism_vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep + 1];
+		const Csm::csmFloat32 vx = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep];
+		const Csm::csmFloat32 vy = vertices[Csm::Constant::VertexOffset + vi * Csm::Constant::VertexStep + 1];
 
 		const Csm::csmFloat32 x = mvp[0] * vx + mvp[4] * vy + mvp[12];
 		const Csm::csmFloat32 y = mvp[1] * vx + mvp[5] * vy + mvp[13];
@@ -830,7 +908,7 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 	if (d.material.is_valid() && d.is_masked) {
 		Live2DClippingContext *mask_context = drawable_masks.manager->get_context_for_drawable(di);
 		if (mask_context) {
-			_set_mask_clip_parameters(d.material, drawable_masks.manager, mask_context);
+			_mat_set_clip_params(d.material, mask_context);
 		}
 	}
 
@@ -875,7 +953,7 @@ Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::Cubism
 
 	Vector<int32_t> offscreen_parents;
 	Vector<int32_t> drawable_parents;
-	_resolve_render_groups(p_model, offscreen_parents, drawable_parents);
+	_setup_render_parents(p_model, offscreen_parents, drawable_parents);
 
 	_build_masks(p_model, drawable_masks, render_context.drawable_mask_viewport_rids, render_context.drawable_mask_container_rids);
 	_build_masks(p_model, offscreen_masks, render_context.offscreen_mask_viewport_rids, render_context.offscreen_mask_container_rids);
@@ -964,87 +1042,14 @@ void Live2DRenderer::draw_model(Csm::CubismModel &p_model) {
 	}
 }
 
-void Live2DRenderer::_update_offscreen_viewports(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect) {
-	RenderingServer *rs = RenderingServer::get_singleton();
-	const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-
-	for (const int32_t oi : offscreen_render_sequence) {
-		OffscreenRenderData &o = offscreens.write[oi];
-		if (!o.offscreen_viewport_rid.is_valid() || !o.offscreen_container_rid.is_valid() || !o.output_rid.is_valid()) {
-			continue;
-		}
-
-		rs->canvas_item_set_visible(o.output_rid, false);
-		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_DISABLED);
-
-		const float opacity = CLAMP(p_model.GetOffscreenOpacity(o.offscreen_index), 0.0f, 1.0f);
-		rs->canvas_item_set_modulate(o.output_rid, Color(opacity, opacity, opacity, opacity));
-
-		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetOffscreenMultiplyColor(o.offscreen_index);
-		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetOffscreenScreenColor(o.offscreen_index);
-		o.material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
-		o.material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
-
-		if (!o.local_rect_accumulator.valid || opacity <= 0.0f) {
-			continue;
-		}
-
-		const Rect2 local_rect = o.local_rect_accumulator.rect();
-		Rect2 rect = p_local_to_viewport.xform(local_rect).grow(2.0f);
-		if (p_visible_rect.has_area()) {
-			rect = rect.intersection(p_visible_rect);
-		}
-		if (!rect.has_area()) {
-			continue;
-		}
-
-		constexpr float QUANT = 64.0f;
-		const Vector2 qmin = (rect.position / QUANT).floor() * QUANT;
-		const Vector2 qsize = (rect.get_end() / QUANT).ceil() * QUANT - qmin;
-		const Vector2i target_size = Vector2i(qsize.max(Vector2(1.0f, 1.0f)));
-		if (target_size.x <= 0 || target_size.y <= 0) {
-			continue;
-		}
-
-		rs->viewport_set_size(o.offscreen_viewport_rid, target_size.x, target_size.y);
-
-		const Transform2D container_transform = Transform2D(0, -qmin) * p_local_to_viewport;
-		rs->canvas_item_set_transform(o.offscreen_container_rid, container_transform);
-
-		const Transform2D output_transform = p_local_to_viewport.affine_inverse() * Transform2D(0, qmin);
-		rs->canvas_item_set_transform(o.output_rid, output_transform);
-
-		if (o.is_masked) {
-			Live2DClippingContext *mask_context = offscreen_masks.manager->get_context_for_offscreen(o.offscreen_index);
-			if (mask_context) {
-				_set_mask_clip_parameters(o.material, offscreen_masks.manager, mask_context, &output_transform);
-			}
-		}
-
-		o.offscreen_texture_rid = rs->viewport_get_texture(o.offscreen_viewport_rid);
-		if (!o.offscreen_texture_rid.is_valid()) {
-			continue;
-		}
-
-		rs->canvas_item_clear(o.output_rid);
-		rs->canvas_item_add_texture_rect(o.output_rid, Rect2(Vector2(), target_size), o.offscreen_texture_rid);
-		rs->canvas_item_set_visible(o.output_rid, true);
-		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_ONCE);
-
-		if (o.parent_offscreen_index >= 0 && o.parent_offscreen_index < offscreens.size()) {
-			offscreens.write[o.parent_offscreen_index].local_rect_accumulator.add(local_rect);
-		}
-	}
-}
-
 void Live2DRenderer::post_draw(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid) {
 	if (blend_target) {
 		blend_target->post_draw(p_local_to_viewport, p_visible_rect, get_local_rect());
 	}
 
 	if (!offscreens.is_empty()) {
-		_update_offscreen_viewport_order(p_root_viewport_rid);
-		_update_offscreen_viewports(p_model, p_local_to_viewport, p_visible_rect);
+		_sort_offscreen_viewports(p_root_viewport_rid);
+		_render_offscreens(p_model, p_local_to_viewport, p_visible_rect);
 	}
 }
 
