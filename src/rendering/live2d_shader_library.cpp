@@ -15,24 +15,25 @@ render_mode blend_mul;
 #elif defined(CUSTOM_BLEND_MODE)
 render_mode blend_disabled;
 #else
-render_mode blend_mix;
+render_mode blend_premul_alpha;
 #endif
 
-uniform vec4 multiply_color;
-uniform vec4 screen_color;
+uniform bool source_pma = false;
+uniform vec4 multiply_color = vec4(1.0);
+uniform vec4 screen_color = vec4(0.0);
 
 #ifdef CUSTOM_BLEND_MODE
 uniform sampler2D blend_texture : hint_screen_texture, repeat_disable, filter_nearest;
-uniform int color_blend_mode;
-uniform int alpha_blend_mode;
+uniform int color_blend_mode = 0;
+uniform int alpha_blend_mode = 0;
 #endif
 
 #ifdef MASKED
 uniform sampler2D mask_texture : filter_linear, repeat_disable;
-uniform vec4 mask_channel;
-uniform bool mask_inverted;
-uniform vec4 clip_row0;
-uniform vec4 clip_row1;
+uniform bool mask_inverted = false;
+uniform vec4 mask_channel = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 clip_row0 = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 clip_row1 = vec4(0.0, 1.0, 0.0, 0.0);
 varying vec2 mask_uv;
 #endif
 
@@ -45,7 +46,8 @@ void vertex() {
 
 vec4 live2d_apply_colors(vec4 color) {
     color.rgb *= multiply_color.rgb;
-    color.rgb = color.rgb + screen_color.rgb - (color.rgb * screen_color.rgb);
+    float screen_alpha = source_pma ? color.a : 1.0;
+    color.rgb = color.rgb + screen_color.rgb * screen_alpha - (color.rgb * screen_color.rgb);
     return color;
 }
 
@@ -57,7 +59,6 @@ float live2d_mask_value() {
 }
 #endif
 
-#ifdef CUSTOM_BLEND_MODE
 vec4 live2d_premultiplied_to_straight(vec4 source) {
     if (abs(source.a) < 0.00001) {
         source.rgb = vec3(0.0);
@@ -67,6 +68,7 @@ vec4 live2d_premultiplied_to_straight(vec4 source) {
     return source;
 }
 
+#ifdef CUSTOM_BLEND_MODE
 float live2d_color_burn(float source, float destination) {
     if (abs(destination - 1.0) < 0.000001) {
         return 1.0;
@@ -233,30 +235,41 @@ vec4 live2d_alpha_blend(vec3 color, vec4 source, vec4 destination) {
     }
     return live2d_overlap_rgba(color, source.rgb, destination.rgb, parameter);
 }
+
+vec4 live2d_custom_blend(vec4 source, vec4 destination) {
+    if (source_pma) {
+        source = live2d_premultiplied_to_straight(source);
+    }
+    destination = live2d_premultiplied_to_straight(destination);
+    vec3 blended = live2d_color_blend(source.rgb, destination.rgb);
+    return live2d_alpha_blend(blended, source, destination);
+}
 #endif
 
 void fragment() {
     vec4 color = live2d_apply_colors(COLOR);
+#ifdef MASKED
+    float mask = live2d_mask_value();
+    color.rgb *= source_pma ? mask : 1.0;
+    color.a *= mask;
+#endif
 
 #ifdef CUSTOM_BLEND_MODE
-    vec4 source = color;
-#ifdef MASKED
-    source.a *= live2d_mask_value();
-#endif
-    vec4 destination = live2d_premultiplied_to_straight(texture(blend_texture, SCREEN_UV));
-    vec3 blended = live2d_color_blend(source.rgb, destination.rgb);
-    COLOR = live2d_alpha_blend(blended, source, destination);
+    vec4 destination = texture(blend_texture, SCREEN_UV);
+    if (source_pma && color_blend_mode == 1) { // AddCompatible
+        COLOR = vec4(color.rgb + destination.rgb, destination.a);
+    } else {
+        COLOR = live2d_custom_blend(color, destination);
+    }
 #elif defined(GODOT_BLEND_MULTIPLY)
-    vec3 factor = color.rgb * color.a + (1.0 - color.a);
-#ifdef MASKED
-    COLOR = vec4(mix(vec3(1.0), factor, live2d_mask_value()), 1.0);
-#else
+    vec3 factor = color.rgb * (source_pma ? 1.0 : color.a) + (1.0 - color.a);
     COLOR = vec4(factor, 1.0);
-#endif
+#elif defined(GODOT_BLEND_ADD)
+    COLOR = color;
 #else
-#ifdef MASKED
-    color.a *= live2d_mask_value();
-#endif
+    if (!source_pma) {
+        color.rgb *= color.a;
+    }
     COLOR = color;
 #endif
 }
@@ -266,9 +279,9 @@ constexpr const char *LIVE2D_SETUP_MASK_SOURCE = R"(
 shader_type canvas_item;
 render_mode blend_mul;
 
-uniform vec4 channel_flag;
-uniform vec4 layout_bounds;
-uniform vec2 mask_size;
+uniform vec4 channel_flag = vec4(1.0, 0.0, 0.0, 0.0);
+uniform vec4 layout_bounds = vec4(0.0, 0.0, 1.0, 1.0);
+uniform vec2 mask_size = vec2(1.0);
 
 void fragment() {
     vec2 position = VERTEX / mask_size;
@@ -283,7 +296,7 @@ void fragment() {
 )";
 
 enum class BlendType : int32_t {
-	MIX,
+	OVER, // Normal/Over with premultiplied output.
 	ADD,
 	MUL,
 	CUSTOM,
@@ -304,15 +317,15 @@ constexpr int32_t SHADER_COUNT = SETUP_MASK_SHADER_INDEX + 1;
 
 std::array<Ref<Shader>, SHADER_COUNT> shaders;
 
-constexpr BlendType _get_blend_type(int32_t p_color_blend, int32_t p_alpha_blend) noexcept {
-	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible) {
-		return BlendType::ADD;
-	}
+constexpr BlendType _get_blend_type(int32_t p_color_blend, int32_t p_alpha_blend, bool p_source_pma) noexcept {
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_MultiplyCompatible) {
 		return BlendType::MUL;
 	}
+	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_AddCompatible && !p_source_pma) {
+		return BlendType::ADD;
+	}
 	if (p_color_blend == Live2D::Cubism::Core::csmColorBlendType_Normal && p_alpha_blend == Live2D::Cubism::Core::csmAlphaBlendType_Over) {
-		return BlendType::MIX;
+		return BlendType::OVER;
 	}
 	return BlendType::CUSTOM;
 }
@@ -372,8 +385,8 @@ Ref<Shader> _get_mask_shader() {
 
 namespace Live2DShaderLibrary {
 
-Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked) {
-	const BlendType blend_type = _get_blend_type(p_color_blend, p_alpha_blend);
+Ref<Shader> get_blend_shader(int32_t p_color_blend, int32_t p_alpha_blend, bool p_masked, bool source_pma) {
+	const BlendType blend_type = _get_blend_type(p_color_blend, p_alpha_blend, source_pma);
 	const MaskType mask_type = _get_mask_type(p_masked);
 	return _get_blend_shader(blend_type, mask_type);
 }

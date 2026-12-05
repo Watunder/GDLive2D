@@ -45,6 +45,7 @@ private:
 	CanvasInfo canvas_info;
 
 	bool using_masking = false;
+	bool using_masking_for_offscreen = false;
 
 	Csm::CubismMoc *moc = nullptr;
 	Csm::CubismModel *model = nullptr;
@@ -83,6 +84,7 @@ public:
 	void update_mask_size(const Vector2i &p_size);
 
 	bool is_using_masking() const;
+	bool is_using_masking_for_offscreen() const;
 	bool is_blend_mode_enabled() const;
 
 	Csm::CubismModelSettingJson *get_setting_json() const;
@@ -102,7 +104,7 @@ public:
 
 	void pre_draw();
 	void draw();
-	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect);
+	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid);
 
 	Rect2 get_local_rect() const;
 
