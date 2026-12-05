@@ -528,22 +528,6 @@ void Live2DRenderer::_update_offscreen_viewport_order(const RID &p_root_viewport
 		rs->viewport_set_parent_viewport(viewport_rid, next);
 		next = viewport_rid;
 	}
-
-	for (const RID &mask_viewport_rid : render_context.drawable_mask_viewport_rids) {
-		if (!mask_viewport_rid.is_valid()) {
-			continue;
-		}
-		rs->viewport_set_parent_viewport(mask_viewport_rid, next);
-		next = mask_viewport_rid;
-	}
-
-	for (const RID &mask_viewport_rid : render_context.offscreen_mask_viewport_rids) {
-		if (!mask_viewport_rid.is_valid()) {
-			continue;
-		}
-		rs->viewport_set_parent_viewport(mask_viewport_rid, next);
-		next = mask_viewport_rid;
-	}
 }
 
 void Live2DRenderer::_release_drawables() {
