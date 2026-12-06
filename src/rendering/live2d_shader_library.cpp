@@ -5,6 +5,7 @@
 #include <array>
 
 namespace {
+
 constexpr const char *LIVE2D_BLEND_SHADER_SOURCE = R"(
 shader_type canvas_item;
 

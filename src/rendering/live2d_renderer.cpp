@@ -923,20 +923,20 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 	rs->canvas_item_set_modulate(ci, Color(1, 1, 1, CLAMP(opacity, 0.0f, 1.0f)));
 }
 
-Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model) :
-		render_context(p_context) {
+Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model) : render_context(p_context) {
 	drawable_masks.target_valid = _is_mask_target_valid(p_context.drawable_mask_viewport_rids, p_context.drawable_mask_container_rids);
-	offscreen_masks.target_valid = _is_mask_target_valid(p_context.offscreen_mask_viewport_rids, p_context.offscreen_mask_container_rids);
 	if (p_model.IsUsingMasking() && !drawable_masks.target_valid) {
 		ERR_PRINT_ED("[GDLive2D] Mask viewports are not configured; masking will be skipped.");
 	}
+	offscreen_masks.target_valid = _is_mask_target_valid(p_context.offscreen_mask_viewport_rids, p_context.offscreen_mask_container_rids);
 	if (p_model.IsUsingMaskingForOffscreen() && !offscreen_masks.target_valid) {
 		ERR_PRINT_ED("[GDLive2D] Offscreen mask viewports are not configured; masking will be skipped.");
 	}
 
 	drawable_masks.manager = CSM_NEW(Live2DClippingManager);
+	ERR_FAIL_COND(!drawable_masks.manager);
 	offscreen_masks.manager = CSM_NEW(Live2DClippingManager);
-	ERR_FAIL_COND(!drawable_masks.manager || !offscreen_masks.manager);
+	ERR_FAIL_COND(!offscreen_masks.manager);
 
 	drawable_masks.manager->Initialize(p_model, p_context.drawable_mask_viewport_rids.size(), DrawableObjectType::DrawableObjectType_Drawable);
 	drawable_masks.manager->SetClippingMaskBufferSize(DEFAULT_MASK_SIZE, DEFAULT_MASK_SIZE);
@@ -945,18 +945,18 @@ Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::Cubism
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 	model_output_rid = rs->canvas_item_create();
-	rs->canvas_item_set_parent(model_output_rid, render_context.base_rid);
+	rs->canvas_item_set_parent(model_output_rid, p_context.base_rid);
 
 	if (p_model.IsBlendModeEnabled()) {
-		blend_target = memnew(Live2DBlendTarget(render_context, model_output_rid));
+		blend_target = memnew(Live2DBlendTarget(p_context, model_output_rid));
 	}
 
 	Vector<int32_t> offscreen_parents;
 	Vector<int32_t> drawable_parents;
 	_setup_render_parents(p_model, offscreen_parents, drawable_parents);
 
-	_build_masks(p_model, drawable_masks, render_context.drawable_mask_viewport_rids, render_context.drawable_mask_container_rids);
-	_build_masks(p_model, offscreen_masks, render_context.offscreen_mask_viewport_rids, render_context.offscreen_mask_container_rids);
+	_build_masks(p_model, drawable_masks, p_context.drawable_mask_viewport_rids, p_context.drawable_mask_container_rids);
+	_build_masks(p_model, offscreen_masks, p_context.offscreen_mask_viewport_rids, p_context.offscreen_mask_container_rids);
 	_build_offscreens(p_model, offscreen_parents);
 	_build_drawables(p_model, drawable_parents);
 	_cache_render_orders(p_model.GetRenderOrders(), p_model.GetDrawableCount() + p_model.GetOffscreenCount());
