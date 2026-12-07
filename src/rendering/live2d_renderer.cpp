@@ -101,6 +101,10 @@ void _free_rid(const RID &p_rid) {
 #endif
 }
 
+[[nodiscard]] Vector4 asVector4(const Csm::Rendering::CubismRenderer::CubismTextureColor &p_color) noexcept {
+	return Vector4{ p_color.R, p_color.G, p_color.B, p_color.A };
+}
+
 } // namespace
 
 void Live2DRenderer::_setup_render_parents(Csm::CubismModel &p_model, Vector<int32_t> &r_offscreen_parents, Vector<int32_t> &r_drawable_parents) {
@@ -406,6 +410,22 @@ void Live2DRenderer::_mat_set_clip_params(const Ref<ShaderMaterial> &p_material,
 	p_material->set_shader_parameter("clip_row1", row1);
 }
 
+void Live2DRenderer::_mat_set_color_params(const Ref<ShaderMaterial> &p_material, const Vector4 &p_multiply_color, const Vector4 &p_screen_color) {
+	p_material->set_shader_parameter("multiply_color", p_multiply_color);
+	p_material->set_shader_parameter("screen_color", p_screen_color);
+}
+
+void Live2DRenderer::_mat_update_color_params(const Ref<ShaderMaterial> &p_material, const Vector4 &p_multiply_color, const Vector4 &p_screen_color,
+		Vector4 &r_cached_multiply_color, Vector4 &r_cached_screen_color) {
+	if (p_multiply_color == r_cached_multiply_color && p_screen_color == r_cached_screen_color) {
+		return;
+	}
+
+	_mat_set_color_params(p_material, p_multiply_color, p_screen_color);
+	r_cached_multiply_color = p_multiply_color;
+	r_cached_screen_color = p_screen_color;
+}
+
 void Live2DRenderer::_release_offscreens() {
 	for (OffscreenRenderData &o : offscreens) {
 		if (o.output_rid.is_valid()) {
@@ -504,13 +524,10 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
 		}
 
-		const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetOffscreenMultiplyColor(oi);
-		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetOffscreenScreenColor(oi);
-		material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
-		material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
-
 		OffscreenRenderData data;
+		data.multiply_color = asVector4(multiply_and_screen_color.GetOffscreenMultiplyColor(oi));
+		data.screen_color = asVector4(multiply_and_screen_color.GetOffscreenScreenColor(oi));
+		_mat_set_color_params(material, data.multiply_color, data.screen_color);
 		data.offscreen_index = oi;
 		data.parent_offscreen_index = parent_offscreen;
 		data.draw_index = draw_index;
@@ -518,8 +535,6 @@ void Live2DRenderer::_build_offscreens(Csm::CubismModel &p_model, const Vector<i
 		data.offscreen_container_rid = render_context.offscreen_container_rids[oi];
 		data.output_rid = canvas_item_rid;
 		data.material = material;
-		data.is_masked = is_masked;
-		data.requires_backbuffer = requires_backbuffer;
 		offscreens.write[oi] = data;
 	}
 
@@ -570,10 +585,8 @@ void Live2DRenderer::_sort_offscreen_viewports(const RID &p_root_viewport_rid) {
 void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect) {
 	RenderingServer *rs = RenderingServer::get_singleton();
 
-	const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-
-	for (const int32_t oi : offscreen_pass_orders) {
-		const OffscreenRenderData &o = offscreens[oi];
+	for (const int32_t pass : offscreen_pass_orders) {
+		const OffscreenRenderData &o = offscreens[pass];
 		if (!o.offscreen_viewport_rid.is_valid() || !o.offscreen_container_rid.is_valid() || !o.output_rid.is_valid()) {
 			continue;
 		}
@@ -584,10 +597,9 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 		const float opacity = CLAMP(p_model.GetOffscreenOpacity(o.offscreen_index), 0.0f, 1.0f);
 		rs->canvas_item_set_modulate(o.output_rid, Color(opacity, opacity, opacity, opacity));
 
-		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetOffscreenMultiplyColor(o.offscreen_index);
-		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetOffscreenScreenColor(o.offscreen_index);
-		o.material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
-		o.material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
+		const Vector4 multiply_color = asVector4(multiply_and_screen_color.GetOffscreenMultiplyColor(o.offscreen_index));
+		const Vector4 screen_color = asVector4(multiply_and_screen_color.GetOffscreenScreenColor(o.offscreen_index));
+		_mat_update_color_params(o.material, multiply_color, screen_color, o.multiply_color, o.screen_color);
 
 		if (!o.local_rect_accumulator.valid || opacity <= 0.0f) {
 			continue;
@@ -618,11 +630,9 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 		const Transform2D &output_transform = p_local_to_viewport.affine_inverse() * Transform2D(0.0f, qmin);
 		rs->canvas_item_set_transform(o.output_rid, output_transform);
 
-		if (o.is_masked) {
-			Live2DClippingContext *mask_context = offscreen_masks.manager->get_context_for_offscreen(o.offscreen_index);
-			if (mask_context) {
-				_mat_set_clip_params(o.material, mask_context, output_transform);
-			}
+		Live2DClippingContext *mask_context = offscreen_masks.target_valid ? offscreen_masks.manager->get_context_for_offscreen(o.offscreen_index) : nullptr;
+		if (mask_context) {
+			_mat_set_clip_params(o.material, mask_context, output_transform);
 		}
 
 		const RID texture_rid = rs->viewport_get_texture(o.offscreen_viewport_rid);
@@ -748,13 +758,10 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 			rs->canvas_item_set_copy_to_backbuffer(canvas_item_rid, true, Rect2());
 		}
 
-		const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetDrawableMultiplyColor(di);
-		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetDrawableScreenColor(di);
-		material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
-		material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
-
 		DrawableRenderData data;
+		data.multiply_color = asVector4(multiply_and_screen_color.GetDrawableMultiplyColor(di));
+		data.screen_color = asVector4(multiply_and_screen_color.GetDrawableScreenColor(di));
+		_mat_set_color_params(material, data.multiply_color, data.screen_color);
 		data.drawable_index = di;
 		data.parent_offscreen_index = parent_offscreen;
 		data.draw_index = draw_index;
@@ -762,8 +769,6 @@ void Live2DRenderer::_build_drawables(Csm::CubismModel &p_model, const Vector<in
 		data.texture_rid = render_context.get_texture_rid(p_model.GetDrawableTextureIndex(di));
 		data.mesh_rid = mesh_rid;
 		data.material = material;
-		data.is_masked = is_masked;
-		data.requires_backbuffer = requires_backbuffer;
 		drawables.write[di] = data;
 	}
 
@@ -905,25 +910,21 @@ void Live2DRenderer::_render_drawable(Csm::CubismModel &p_model, const DrawableR
 	rs->canvas_item_clear(ci);
 	rs->canvas_item_add_mesh(ci, d.mesh_rid, Transform2D(), Color(1, 1, 1, 1), d.texture_rid);
 
-	if (d.material.is_valid() && d.is_masked) {
-		Live2DClippingContext *mask_context = drawable_masks.manager->get_context_for_drawable(di);
-		if (mask_context) {
-			_mat_set_clip_params(d.material, mask_context);
-		}
+	Live2DClippingContext *mask_context = drawable_masks.target_valid ? drawable_masks.manager->get_context_for_drawable(di) : nullptr;
+	if (mask_context) {
+		_mat_set_clip_params(d.material, mask_context);
 	}
 
-	if (d.material.is_valid() && p_model.GetDrawableDynamicFlagBlendColorDidChange(di)) {
-		const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color = p_model.GetOverrideMultiplyAndScreenColor();
-		const Csm::Rendering::CubismRenderer::CubismTextureColor multiply_color = multiply_and_screen_color.GetDrawableMultiplyColor(di);
-		const Csm::Rendering::CubismRenderer::CubismTextureColor screen_color = multiply_and_screen_color.GetDrawableScreenColor(di);
-		d.material->set_shader_parameter("multiply_color", Vector4(multiply_color.R, multiply_color.G, multiply_color.B, 1.0f));
-		d.material->set_shader_parameter("screen_color", Vector4(screen_color.R, screen_color.G, screen_color.B, 1.0f));
-	}
+	const Vector4 multiply_color = asVector4(multiply_and_screen_color.GetDrawableMultiplyColor(di));
+	const Vector4 screen_color = asVector4(multiply_and_screen_color.GetDrawableScreenColor(di));
+	_mat_update_color_params(d.material, multiply_color, screen_color, d.multiply_color, d.screen_color);
 
 	rs->canvas_item_set_modulate(ci, Color(1, 1, 1, CLAMP(opacity, 0.0f, 1.0f)));
 }
 
-Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model) : render_context(p_context) {
+Live2DRenderer::Live2DRenderer(const Live2DRenderContext &p_context, Csm::CubismModel &p_model) :
+		render_context(p_context),
+		multiply_and_screen_color(p_model.GetOverrideMultiplyAndScreenColor()) {
 	drawable_masks.target_valid = _is_mask_target_valid(p_context.drawable_mask_viewport_rids, p_context.drawable_mask_container_rids);
 	if (p_model.IsUsingMasking() && !drawable_masks.target_valid) {
 		ERR_PRINT_ED("[GDLive2D] Mask viewports are not configured; masking will be skipped.");

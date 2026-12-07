@@ -81,8 +81,8 @@ public:
 		RID mesh_rid;
 
 		Ref<ShaderMaterial> material;
-		bool is_masked = false;
-		bool requires_backbuffer = false;
+		mutable Vector4 multiply_color;
+		mutable Vector4 screen_color;
 
 		bool operator<(const DrawableRenderData &p_other) const {
 			if (draw_index != p_other.draw_index) {
@@ -102,8 +102,8 @@ public:
 		RID output_rid;
 
 		Ref<ShaderMaterial> material;
-		bool is_masked = false;
-		bool requires_backbuffer = false;
+		mutable Vector4 multiply_color;
+		mutable Vector4 screen_color;
 
 		Live2DRectAccumulator local_rect_accumulator;
 	};
@@ -139,6 +139,8 @@ public:
 private:
 	const Live2DRenderContext render_context;
 
+	const Csm::CubismModelMultiplyAndScreenColor &multiply_and_screen_color;
+
 	PackedFloat32Array mvp_matrix;
 
 	Vector<DrawableRenderData> drawables;
@@ -165,6 +167,8 @@ private:
 	void _update_mask_texture(MaskRenderState &r_state, const Vector<RID> &p_viewport_rids);
 
 	void _mat_set_clip_params(const Ref<ShaderMaterial> &p_material, const Live2DClippingContext *p_context, const Transform2D &p_transform = Transform2D());
+	void _mat_set_color_params(const Ref<ShaderMaterial> &p_material, const Vector4 &p_multiply_color, const Vector4 &p_screen_color);
+	void _mat_update_color_params(const Ref<ShaderMaterial> &p_material, const Vector4 &p_multiply_color, const Vector4 &p_screen_color, Vector4 &r_cached_multiply_color, Vector4 &r_cached_screen_color);
 
 	void _release_offscreens();
 	void _build_offscreens(Csm::CubismModel &p_model, const Vector<int32_t> &p_offscreen_parents);
