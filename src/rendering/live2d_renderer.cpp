@@ -592,6 +592,7 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 		}
 
 		rs->canvas_item_set_visible(o.output_rid, false);
+
 		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_DISABLED);
 
 		const float opacity = CLAMP(p_model.GetOffscreenOpacity(o.offscreen_index), 0.0f, 1.0f);
@@ -602,6 +603,7 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 		_mat_update_color_params(o.material, multiply_color, screen_color, o.multiply_color, o.screen_color);
 
 		if (!o.local_rect_accumulator.valid || opacity <= 0.0f) {
+			rs->viewport_set_size(o.offscreen_viewport_rid, 2, 2);
 			continue;
 		}
 
@@ -611,14 +613,16 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 			rect = rect.intersection(p_visible_rect);
 		}
 		if (!rect.has_area()) {
+			rs->viewport_set_size(o.offscreen_viewport_rid, 2, 2);
 			continue;
 		}
 
 		constexpr float QUANT = 64.0f;
 		const Vector2 qmin = (rect.position / QUANT).floor() * QUANT;
 		const Vector2 qsize = (rect.get_end() / QUANT).ceil() * QUANT - qmin;
-		const Vector2i target_size = Vector2i(qsize.max(Vector2(1.0f, 1.0f)));
+		const Vector2i target_size = Vector2i(qsize);
 		if (target_size.x <= 0 || target_size.y <= 0) {
+			rs->viewport_set_size(o.offscreen_viewport_rid, 2, 2);
 			continue;
 		}
 
@@ -640,9 +644,10 @@ void Live2DRenderer::_render_offscreens(Csm::CubismModel &p_model, const Transfo
 			continue;
 		}
 
+		rs->canvas_item_set_visible(o.output_rid, true);
 		rs->canvas_item_clear(o.output_rid);
 		rs->canvas_item_add_texture_rect(o.output_rid, Rect2(Vector2(), target_size), texture_rid);
-		rs->canvas_item_set_visible(o.output_rid, true);
+
 		rs->viewport_set_update_mode(o.offscreen_viewport_rid, RenderingServer::VIEWPORT_UPDATE_ONCE);
 
 		if (o.parent_offscreen_index >= 0 && o.parent_offscreen_index < offscreens.size()) {

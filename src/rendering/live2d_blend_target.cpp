@@ -44,7 +44,12 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 	constexpr float QUANT = 64.0f;
 	const Vector2 qmin = (rect.position / QUANT).floor() * QUANT;
 	const Vector2 qsize = (rect.get_end() / QUANT).ceil() * QUANT - qmin;
-	const Vector2i target_size = Vector2i(qsize.max(Vector2(1.0f, 1.0f)));
+	const Vector2i target_size = Vector2i(qsize);
+	if (target_size.x <= 0 || target_size.y <= 0) {
+		rs->canvas_item_set_visible(output_rid, false);
+		rs->viewport_set_size(blend_viewport_rid, 2, 2);
+		return;
+	}
 	rs->viewport_set_size(blend_viewport_rid, target_size.x, target_size.y);
 
 	rs->canvas_item_set_transform(blend_container_rid, Transform2D(0.0f, -qmin) * p_local_to_viewport);
@@ -55,8 +60,7 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 		return;
 	}
 
-	const Rect2 target_rect(Vector2(0, 0), Vector2(target_size));
 	rs->canvas_item_set_visible(output_rid, true);
 	rs->canvas_item_clear(output_rid);
-	rs->canvas_item_add_texture_rect(output_rid, target_rect, texture_rid, false, Color(1, 1, 1, 1), false);
+	rs->canvas_item_add_texture_rect(output_rid, Rect2(Vector2(), Vector2(target_size)), texture_rid);
 }
