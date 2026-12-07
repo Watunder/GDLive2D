@@ -26,8 +26,14 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 
 	RenderingServer *rs = RenderingServer::get_singleton();
 
-	if (!p_local_rect.has_area()) {
+	const auto deactivate = [&rs, this]() {
 		rs->canvas_item_set_visible(output_rid, false);
+		rs->viewport_set_size(blend_viewport_rid, 2, 2);
+		rs->viewport_set_update_mode(blend_viewport_rid, RenderingServer::VIEWPORT_UPDATE_DISABLED);
+	};
+
+	if (!p_local_rect.has_area()) {
+		deactivate();
 		return;
 	}
 
@@ -36,8 +42,7 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 		rect = rect.intersection(p_visible_rect);
 	}
 	if (!rect.has_area()) {
-		rs->canvas_item_set_visible(output_rid, false);
-		rs->viewport_set_size(blend_viewport_rid, 2, 2);
+		deactivate();
 		return;
 	}
 
@@ -46,8 +51,7 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 	const Vector2 qsize = (rect.get_end() / QUANT).ceil() * QUANT - qmin;
 	const Vector2i target_size = Vector2i(qsize);
 	if (target_size.x <= 0 || target_size.y <= 0) {
-		rs->canvas_item_set_visible(output_rid, false);
-		rs->viewport_set_size(blend_viewport_rid, 2, 2);
+		deactivate();
 		return;
 	}
 	rs->viewport_set_size(blend_viewport_rid, target_size.x, target_size.y);
@@ -63,4 +67,6 @@ void Live2DBlendTarget::post_draw(const Transform2D &p_local_to_viewport, const 
 	rs->canvas_item_set_visible(output_rid, true);
 	rs->canvas_item_clear(output_rid);
 	rs->canvas_item_add_texture_rect(output_rid, Rect2(Vector2(), Vector2(target_size)), texture_rid);
+
+	rs->viewport_set_update_mode(blend_viewport_rid, RenderingServer::VIEWPORT_UPDATE_ONCE);
 }

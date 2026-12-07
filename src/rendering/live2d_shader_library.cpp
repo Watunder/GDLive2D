@@ -215,6 +215,7 @@ vec3 live2d_color_blend(vec3 source, vec3 destination) {
     } else if (color_blend_mode == 17) { // csmColorBlendType_Color
         return live2d_set_luma(source, live2d_luma(destination));
     }
+    return source;
 }
 
 vec4 live2d_overlap_rgba(vec3 color, vec3 source, vec3 destination, vec3 parameter) {

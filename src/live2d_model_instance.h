@@ -30,9 +30,11 @@ private:
 	Live2DUserModel *user_model = nullptr;
 
 	AnimationPlayer *animation_player = nullptr;
-	ViewportGroup blend_group;
+
 	ViewportGroup drawable_mask_group;
 	ViewportGroup offscreen_mask_group;
+
+	ViewportGroup blend_group;
 	ViewportGroup offscreen_group;
 
 	String model_entry_path;

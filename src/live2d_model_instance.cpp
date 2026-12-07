@@ -145,19 +145,7 @@ void Live2DModelInstance::_notification(int p_what) {
 		case NOTIFICATION_PROCESS: {
 			ERR_BREAK(!user_model);
 
-			const bool viewport_active = is_visible_in_tree() && !Math::is_zero_approx(get_modulate().a);
-			if (user_model->is_blend_mode_enabled() || !offscreen_group.is_empty()) {
-				_sync_viewport_configs();
-			}
-			if (user_model->is_blend_mode_enabled()) {
-				blend_group.set_viewport_active(viewport_active);
-			}
-			if (user_model->is_using_masking()) {
-				drawable_mask_group.set_viewport_active(viewport_active);
-			}
-			if (user_model->is_using_masking_for_offscreen()) {
-				offscreen_mask_group.set_viewport_active(viewport_active);
-			}
+			_sync_viewport_configs();
 
 			const float delta = get_process_delta_time();
 			user_model->update(delta);
@@ -394,18 +382,31 @@ void Live2DModelInstance::_create_renderer() {
 	ERR_FAIL_COND(!user_model);
 	ERR_FAIL_COND(!user_model->get_model());
 
-	if (blend_group.is_empty()) {
-		blend_group.add_viewport_to_node(this, "BlendViewport", "BlendCanvas");
-	}
-
 	const Vector2i defualt_mask_size = Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
-	if (user_model->is_using_masking() && drawable_mask_group.is_empty()) {
-		drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", defualt_mask_size);
+	if (user_model->is_using_masking()) {
+		if (drawable_mask_group.is_empty()) {
+			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", defualt_mask_size);
+		}
+		drawable_mask_group.set_viewport_enabled(true);
+	} else if (!drawable_mask_group.is_empty()) {
+		drawable_mask_group.queue_free_last_viewport();
 	}
-	if (user_model->is_using_masking_for_offscreen() && offscreen_mask_group.is_empty()) {
-		offscreen_mask_group.add_viewport_to_node(this, "OffscreenMaskViewport", "OffscreenMaskCanvas", defualt_mask_size);
+	if (user_model->is_using_masking_for_offscreen()) {
+		if (offscreen_mask_group.is_empty()) {
+			offscreen_mask_group.add_viewport_to_node(this, "OffscreenMaskViewport", "OffscreenMaskCanvas", defualt_mask_size);
+		}
+		offscreen_mask_group.set_viewport_enabled(true);
+	} else if (!offscreen_mask_group.is_empty()) {
+		offscreen_mask_group.queue_free_last_viewport();
 	}
 
+	if (user_model->is_blend_mode_enabled()) {
+		if (blend_group.is_empty()) {
+			blend_group.add_viewport_to_node(this, "BlendViewport", "BlendCanvas");
+		}
+	} else if (!blend_group.is_empty()) {
+		blend_group.queue_free_last_viewport();
+	}
 	const int32_t offscreen_count = user_model->get_model()->GetOffscreenCount();
 	while (offscreen_group.size() > offscreen_count) {
 		offscreen_group.queue_free_last_viewport();
@@ -417,21 +418,25 @@ void Live2DModelInstance::_create_renderer() {
 
 	Live2DRenderContext render_context;
 	render_context.base_rid = get_canvas_item();
+
 	for (int32_t i = 0; i < drawable_mask_group.size(); ++i) {
 		render_context.drawable_mask_viewport_rids.push_back(drawable_mask_group.get_viewport_rid(i));
 		render_context.drawable_mask_container_rids.push_back(drawable_mask_group.get_container_rid(i));
-	}
-	for (int32_t i = 0; i < offscreen_group.size(); ++i) {
-		render_context.offscreen_viewport_rids.push_back(offscreen_group.get_viewport_rid(i));
-		render_context.offscreen_container_rids.push_back(offscreen_group.get_container_rid(i));
 	}
 	for (int32_t i = 0; i < offscreen_mask_group.size(); ++i) {
 		render_context.offscreen_mask_viewport_rids.push_back(offscreen_mask_group.get_viewport_rid(i));
 		render_context.offscreen_mask_container_rids.push_back(offscreen_mask_group.get_container_rid(i));
 	}
 
-	render_context.blend_viewport_rid = blend_group.get_viewport_rid(0);
-	render_context.blend_container_rid = blend_group.get_container_rid(0);
+	if (!blend_group.is_empty()) {
+		render_context.blend_viewport_rid = blend_group.get_viewport_rid(0);
+		render_context.blend_container_rid = blend_group.get_container_rid(0);
+	}
+	for (int32_t i = 0; i < offscreen_group.size(); ++i) {
+		render_context.offscreen_viewport_rids.push_back(offscreen_group.get_viewport_rid(i));
+		render_context.offscreen_container_rids.push_back(offscreen_group.get_container_rid(i));
+	}
+
 	for (const Ref<Texture2D> &tex : textures) {
 		render_context.texture_rids.push_back(tex->get_rid());
 	}
@@ -444,8 +449,18 @@ void Live2DModelInstance::_sync_viewport_configs() {
 	Viewport *viewport = get_viewport();
 	ERR_FAIL_COND(!viewport);
 
-	blend_group.sync_viewport_configs(viewport);
-	offscreen_group.sync_viewport_configs(viewport);
+	if (user_model->is_blend_mode_enabled()) {
+		blend_group.sync_viewport_configs(viewport);
+	}
+	if (!drawable_mask_group.is_empty()) {
+		drawable_mask_group.sync_viewport_configs(viewport);
+	}
+	if (!offscreen_mask_group.is_empty()) {
+		offscreen_mask_group.sync_viewport_configs(viewport);
+	}
+	if (!offscreen_group.is_empty()) {
+		offscreen_group.sync_viewport_configs(viewport);
+	}
 }
 
 #ifdef DEBUG_ENABLED
@@ -569,10 +584,10 @@ void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 
 Vector2i Live2DModelInstance::get_mask_size() const {
 	if (!drawable_mask_group.is_empty()) {
-		return drawable_mask_group.viewports[0]->get_size();
+		return drawable_mask_group.get_viewport_size();
 	}
 	if (!offscreen_mask_group.is_empty()) {
-		return offscreen_mask_group.viewports[0]->get_size();
+		return offscreen_mask_group.get_viewport_size();
 	}
 
 	return Vector2i(2, 2);

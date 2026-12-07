@@ -23,14 +23,17 @@ class Live2DBlendTarget;
 
 struct Live2DRenderContext {
 	RID base_rid;
+
 	Vector<RID> drawable_mask_viewport_rids;
 	Vector<RID> drawable_mask_container_rids;
 	Vector<RID> offscreen_mask_viewport_rids;
 	Vector<RID> offscreen_mask_container_rids;
-	Vector<RID> offscreen_viewport_rids;
-	Vector<RID> offscreen_container_rids;
+
 	RID blend_viewport_rid;
 	RID blend_container_rid;
+	Vector<RID> offscreen_viewport_rids;
+	Vector<RID> offscreen_container_rids;
+
 	Vector<RID> texture_rids;
 
 	RID get_texture_rid(int32_t p_index) const {
