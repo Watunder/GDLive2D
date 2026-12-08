@@ -74,7 +74,7 @@ void Live2DModelInstance::_update_model_properties() {
 	parameter_ids.clear();
 	part_ids.clear();
 
-	if (!user_model || !user_model->get_model()) {
+	if (!user_model || !user_model->is_initialized()) {
 		notify_property_list_changed();
 		return;
 	}
@@ -148,7 +148,9 @@ void Live2DModelInstance::_notification(int p_what) {
 			_sync_viewport_configs();
 
 			const float delta = get_process_delta_time();
-			user_model->update(delta);
+			user_model->update_model_parameters(delta);
+
+			user_model->update_model_state();
 
 			user_model->update_masks();
 
@@ -158,6 +160,10 @@ void Live2DModelInstance::_notification(int p_what) {
 		case NOTIFICATION_DRAW: {
 			ERR_BREAK(!user_model);
 
+			if (!user_model->is_initialized()) {
+				return;
+			}
+
 			Csm::CubismMatrix44 projection;
 			_update_projection(projection);
 			user_model->set_mvp_matrix(projection);
@@ -165,7 +171,7 @@ void Live2DModelInstance::_notification(int p_what) {
 			user_model->pre_draw();
 			user_model->draw();
 
-			if (user_model->is_blend_mode_enabled() || !offscreen_group.is_empty()) {
+			if (user_model->is_blend_mode_enabled()) {
 				Transform2D local_to_viewport = get_local_to_viewport();
 				Rect2 viewport_visible_rect;
 				if (is_part_of_edited_scene()) {
@@ -230,9 +236,6 @@ void Live2DModelInstance::_setup_moc_file(const String &p_model_dir) {
 		ERR_PRINT(String("[GDLive2D] Failed to load moc file: ") + moc_path);
 		return;
 	}
-
-	PackedByteArray moc_data = moc_file->get_data();
-	user_model->load_model_from_moc3(moc_data);
 }
 
 void Live2DModelInstance::_setup_textures(const String &p_model_dir) {
@@ -373,9 +376,9 @@ void Live2DModelInstance::_update_projection(Csm::CubismMatrix44 &r_projection) 
 
 	float model_scale = 1.0f;
 
-	if (!Math::is_zero_approx(canvas_info.pixels_per_unit) && !screen_size.is_zero_approx()) {
-		float canvas_width = canvas_info.size_in_pixels.x / canvas_info.pixels_per_unit;
-		float canvas_height = canvas_info.size_in_pixels.y / canvas_info.pixels_per_unit;
+	if (!screen_size.is_zero_approx()) {
+		float canvas_width = canvas_info.width();
+		float canvas_height = canvas_info.height();
 		if (!Math::is_zero_approx(canvas_width) && !Math::is_zero_approx(canvas_height)) {
 			const float scale_x = screen_size.x / canvas_width;
 			const float scale_y = screen_size.y / canvas_height;
@@ -388,7 +391,7 @@ void Live2DModelInstance::_update_projection(Csm::CubismMatrix44 &r_projection) 
 
 void Live2DModelInstance::_create_renderer() {
 	ERR_FAIL_COND(!user_model);
-	ERR_FAIL_COND(!user_model->get_model());
+	ERR_FAIL_COND(!user_model->is_initialized());
 
 	const Vector2i defualt_mask_size = Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
 	if (user_model->is_using_masking()) {
@@ -413,7 +416,7 @@ void Live2DModelInstance::_create_renderer() {
 	} else if (!blend_group.is_empty()) {
 		blend_group.queue_free_last_viewport();
 	}
-	const int32_t offscreen_count = user_model->get_model()->GetOffscreenCount();
+	const int32_t offscreen_count = user_model->get_model_offscreen_count();
 	while (offscreen_group.size() > offscreen_count) {
 		offscreen_group.queue_free_last_viewport();
 	}
@@ -465,13 +468,13 @@ void Live2DModelInstance::_sync_viewport_configs() {
 	if (user_model->is_blend_mode_enabled()) {
 		blend_group.sync_viewport_configs(viewport);
 	}
-	if (!drawable_mask_group.is_empty()) {
+	if (user_model->is_using_masking()) {
 		drawable_mask_group.sync_viewport_configs(viewport);
 	}
-	if (!offscreen_mask_group.is_empty()) {
+	if (user_model->is_using_masking_for_offscreen()) {
 		offscreen_mask_group.sync_viewport_configs(viewport);
 	}
-	if (!offscreen_group.is_empty()) {
+	if (user_model->get_model_offscreen_count() > 0) {
 		offscreen_group.sync_viewport_configs(viewport);
 	}
 }
@@ -559,12 +562,12 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	user_model->delete_renderer();
 
 	_setup_moc_file(model_dir);
-	ERR_FAIL_COND(!user_model->get_model());
+	ERR_FAIL_COND(!moc_file.is_valid());
 
 	_setup_textures(model_dir);
 	ERR_FAIL_COND(textures.is_empty());
 
-	user_model->setup_configs(model_dir);
+	user_model->setup_model(model_dir, moc_file->get_data());
 	ERR_FAIL_COND(!user_model->is_initialized());
 
 	_setup_pose_groups(model_dir);
@@ -588,13 +591,16 @@ String Live2DModelInstance::get_model_entry() const {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
+	ERR_FAIL_COND(!user_model);
+	ERR_FAIL_COND(!user_model->is_initialized());
+
 	if (drawable_mask_group.is_empty() && offscreen_mask_group.is_empty()) {
 		WARN_PRINT("[GDLive2D] Setting mask_size has no effect on a model without clipping masks.");
 	}
+
 	drawable_mask_group.set_viewport_size(p_size);
 	offscreen_mask_group.set_viewport_size(p_size);
 
-	ERR_FAIL_COND(!user_model);
 	user_model->update_mask_size(p_size);
 }
 

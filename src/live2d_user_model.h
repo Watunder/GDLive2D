@@ -1,11 +1,9 @@
 #pragma once
 
 #ifdef GDEXTENSION
-#include <godot_cpp/templates/vector.hpp>
 #include <godot_cpp/variant/variant.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
-#include "core/templates/vector.h"
 #include "core/variant/variant.h"
 #endif
 
@@ -13,8 +11,6 @@ using namespace godot;
 
 #include <CubismFramework.hpp>
 #include <CubismModelSettingJson.hpp>
-#include <Effect/CubismBreath.hpp>
-#include <Effect/CubismEyeBlink.hpp>
 #include <Effect/CubismPose.hpp>
 #include <Id/CubismId.hpp>
 #include <Math/CubismModelMatrix.hpp>
@@ -29,10 +25,24 @@ public:
 	struct CanvasInfo {
 		Vector2 size_in_pixels;
 		Vector2 origin_in_pixels;
-		float pixels_per_unit = 0.0f;
+		float pixels_per_unit = 1.0f;
+
+		float width() const { return size_in_pixels.x / pixels_per_unit; }
+		float height() const { return size_in_pixels.y / pixels_per_unit; }
 	};
 
 private:
+	Live2DRenderer *renderer = nullptr;
+
+	CanvasInfo canvas_info;
+
+	bool using_masking = false;
+	bool using_masking_for_offscreen = false;
+
+	bool initialized = false;
+
+	//==============================================================================
+
 	Csm::CubismModelSettingJson *setting_json = nullptr;
 
 	const Csm::CubismId *id_param_angle_x = nullptr;
@@ -42,29 +52,19 @@ private:
 	const Csm::CubismId *id_param_eye_ball_x = nullptr;
 	const Csm::CubismId *id_param_eye_ball_y = nullptr;
 
-	CanvasInfo canvas_info;
+	Csm::CubismTargetPoint *drag_manager = nullptr;
 
-	bool using_masking = false;
-	bool using_masking_for_offscreen = false;
+	float drag_x = 0.0f;
+	float drag_y = 0.0f;
 
 	Csm::CubismMoc *moc = nullptr;
 	Csm::CubismModel *model = nullptr;
 
-	Csm::CubismEyeBlink *eye_blink = nullptr;
-	Csm::CubismBreath *breath = nullptr;
-	Csm::CubismModelMatrix *model_matrix = nullptr;
 	Csm::CubismPose *pose = nullptr;
-	Csm::CubismTargetPoint *drag_manager = nullptr;
 	Csm::CubismPhysics *physics = nullptr;
 	Csm::CubismModelUserData *model_user_data = nullptr;
 
-	Live2DRenderer *renderer = nullptr;
-
-	bool initialized = false;
-	bool updating = false;
-
-	float drag_x = 0.0f;
-	float drag_y = 0.0f;
+	Csm::CubismModelMatrix *model_matrix = nullptr;
 
 	void _load_model(const uint8_t *p_buffer, int64_t p_size);
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
@@ -75,28 +75,31 @@ public:
 	Live2DUserModel();
 	virtual ~Live2DUserModel();
 
-	Csm::CubismModel *get_model() const { return model; }
 	bool is_initialized() const { return initialized; }
 
-	void create_renderer(const Live2DRenderContext &p_context);
-	void delete_renderer();
+	void load_setting_json(const String &p_json_path);
+	Csm::CubismModelSettingJson *get_setting_json() const;
 
-	void update_mask_size(const Vector2i &p_size);
+	void release_model();
+	void setup_model(const String &p_base_dir, const PackedByteArray &p_moc_data);
 
 	bool is_using_masking() const;
 	bool is_using_masking_for_offscreen() const;
 	bool is_blend_mode_enabled() const;
 
-	Csm::CubismModelSettingJson *get_setting_json() const;
-	void load_setting_json(const String &p_json_path);
-
-	void load_model_from_moc3(const PackedByteArray &p_moc_data);
+	int32_t get_model_offscreen_count() const;
 	CanvasInfo get_model_canvas_info() const;
 
-	void setup_configs(const String &p_base_dir);
-	void release_configs();
+	void update_model_parameters(float p_delta_time);
 
-	void update(float p_delta_time);
+	void update_model_state();
+
+	//==============================================================================
+
+	void delete_renderer();
+	void create_renderer(const Live2DRenderContext &p_context);
+
+	void update_mask_size(const Vector2i &p_size);
 
 	void set_mvp_matrix(Csm::CubismMatrix44 &p_matrix);
 
@@ -107,6 +110,8 @@ public:
 	void post_draw(const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid);
 
 	Rect2 get_local_rect() const;
+
+	//==============================================================================
 
 	void get_model_parameter_ids(PackedStringArray &r_parameter_ids) const;
 

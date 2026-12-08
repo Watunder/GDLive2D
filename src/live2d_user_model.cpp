@@ -2,11 +2,9 @@
 
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/file_access.hpp>
-#include <godot_cpp/classes/rendering_server.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "core/io/file_access.h"
-#include "servers/rendering_server.h"
 #endif
 
 #include <CubismDefaultParameterId.hpp>
@@ -26,28 +24,12 @@ Live2DUserModel::Live2DUserModel() {
 
 Live2DUserModel::~Live2DUserModel() {
 	delete_renderer();
+	release_model();
 
 	if (setting_json) {
 		CSM_DELETE(setting_json);
 		setting_json = nullptr;
 	}
-
-	release_configs();
-
-	if (moc) {
-		moc->DeleteModel(model);
-	}
-	Csm::CubismMoc::Delete(moc);
-	moc = nullptr;
-	model = nullptr;
-
-	CSM_DELETE(model_matrix);
-	model_matrix = nullptr;
-
-	Csm::CubismEyeBlink::Delete(eye_blink);
-	eye_blink = nullptr;
-	Csm::CubismBreath::Delete(breath);
-	breath = nullptr;
 
 	CSM_DELETE(drag_manager);
 	drag_manager = nullptr;
@@ -67,15 +49,6 @@ void Live2DUserModel::_load_model(const uint8_t *p_buffer, int64_t p_size) {
 		CubismLogError("Failed to CreateModel().");
 		return;
 	}
-
-	model->SaveParameters();
-
-	if (model_matrix) {
-		CSM_DELETE(model_matrix);
-		model_matrix = nullptr;
-	}
-
-	model_matrix = CSM_NEW Csm::CubismModelMatrix(model->GetCanvasWidth(), model->GetCanvasHeight());
 }
 
 void Live2DUserModel::_load_pose(const uint8_t *p_buffer, int64_t p_size) {
@@ -99,46 +72,6 @@ void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 	}
 
 	model_user_data = Csm::CubismModelUserData::Create(p_buffer, p_size);
-}
-
-void Live2DUserModel::delete_renderer() {
-	if (renderer) {
-		memdelete(renderer);
-		renderer = nullptr;
-	}
-}
-
-void Live2DUserModel::create_renderer(const Live2DRenderContext &p_context) {
-	ERR_FAIL_COND(!model);
-
-	delete_renderer();
-
-	renderer = memnew(Live2DRenderer(p_context, *model));
-	ERR_FAIL_COND(!renderer);
-}
-
-void Live2DUserModel::update_mask_size(const Vector2i &p_size) {
-	ERR_FAIL_COND(!renderer);
-	renderer->update_mask_size(p_size);
-}
-
-bool Live2DUserModel::is_using_masking() const {
-	ERR_FAIL_COND_V(!model, false);
-	return using_masking;
-}
-
-bool Live2DUserModel::is_using_masking_for_offscreen() const {
-	ERR_FAIL_COND_V(!model, false);
-	return using_masking_for_offscreen;
-}
-
-bool Live2DUserModel::is_blend_mode_enabled() const {
-	ERR_FAIL_COND_V(!model, false);
-	return model->IsBlendModeEnabled();
-}
-
-Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
-	return setting_json;
 }
 
 void Live2DUserModel::load_setting_json(const String &p_json_path) {
@@ -165,7 +98,11 @@ void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	}
 }
 
-void Live2DUserModel::load_model_from_moc3(const PackedByteArray &p_moc_data) {
+Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
+	return setting_json;
+}
+
+void Live2DUserModel::release_model() {
 	if (moc) {
 		moc->DeleteModel(model);
 		Csm::CubismMoc::Delete(moc);
@@ -173,81 +110,6 @@ void Live2DUserModel::load_model_from_moc3(const PackedByteArray &p_moc_data) {
 		model = nullptr;
 	}
 
-	if (model_matrix) {
-		CSM_DELETE(model_matrix);
-		model_matrix = nullptr;
-	}
-
-	_load_model(p_moc_data.ptr(), p_moc_data.size());
-	ERR_FAIL_COND(!model);
-
-	Live2D::Cubism::Core::csmVector2 tmp_size_in_pixels{ 0.0f, 0.0f };
-	Live2D::Cubism::Core::csmVector2 tmp_origin_in_pixels{ 0.0f, 0.0f };
-	Csm::csmFloat32 tmp_pixels_per_unit = 0.0f;
-
-	Live2D::Cubism::Core::csmReadCanvasInfo(model->GetModel(), &tmp_size_in_pixels, &tmp_origin_in_pixels, &tmp_pixels_per_unit);
-
-	canvas_info.size_in_pixels = Vector2(tmp_size_in_pixels.X, tmp_size_in_pixels.Y);
-	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
-	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
-
-	using_masking = model->IsUsingMasking();
-	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
-}
-
-Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
-	return canvas_info;
-}
-
-void Live2DUserModel::setup_configs(const String &p_base_dir) {
-	ERR_FAIL_COND(!setting_json);
-	ERR_FAIL_COND(!model);
-	ERR_FAIL_COND(!model_matrix);
-
-	updating = true;
-	initialized = false;
-
-	release_configs();
-
-	{
-		const String pose_file = String::utf8(setting_json->GetPoseFileName());
-		if (!pose_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
-			if (!json_buffer.is_empty()) {
-				_load_pose(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	{
-		const String physics_file = String::utf8(setting_json->GetPhysicsFileName());
-		if (!physics_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(physics_file));
-			if (!json_buffer.is_empty()) {
-				_load_physics(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	{
-		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
-		if (!user_data_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(user_data_file));
-			if (!json_buffer.is_empty()) {
-				_load_user_data(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	Csm::csmMap<Csm::csmString, Csm::csmFloat32> layout;
-	setting_json->GetLayoutMap(layout);
-	model_matrix->SetupFromLayout(layout);
-
-	updating = false;
-	initialized = true;
-}
-
-void Live2DUserModel::release_configs() {
 	if (pose) {
 		Csm::CubismPose::Delete(pose);
 		pose = nullptr;
@@ -260,9 +122,98 @@ void Live2DUserModel::release_configs() {
 		Csm::CubismModelUserData::Delete(model_user_data);
 		model_user_data = nullptr;
 	}
+
+	if (model_matrix) {
+		CSM_DELETE(model_matrix);
+		model_matrix = nullptr;
+	}
 }
 
-void Live2DUserModel::update(float p_delta_time) {
+void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArray &p_moc_data) {
+	release_model();
+
+	initialized = false;
+
+	_load_model(p_moc_data.ptr(), p_moc_data.size());
+	ERR_FAIL_COND(!model);
+
+	Live2D::Cubism::Core::csmVector2 tmp_size_in_pixels{ 0.0f, 0.0f };
+	Live2D::Cubism::Core::csmVector2 tmp_origin_in_pixels{ 0.0f, 0.0f };
+	Csm::csmFloat32 tmp_pixels_per_unit = 1.0f;
+
+	Live2D::Cubism::Core::csmReadCanvasInfo(model->GetModel(), &tmp_size_in_pixels, &tmp_origin_in_pixels, &tmp_pixels_per_unit);
+
+	canvas_info.size_in_pixels = Vector2(tmp_size_in_pixels.X, tmp_size_in_pixels.Y);
+	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
+	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
+
+	using_masking = model->IsUsingMasking();
+	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
+
+	ERR_FAIL_COND(!setting_json);
+	{
+		const String pose_file = String::utf8(setting_json->GetPoseFileName());
+		if (!pose_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
+			if (!json_buffer.is_empty()) {
+				_load_pose(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+	{
+		const String physics_file = String::utf8(setting_json->GetPhysicsFileName());
+		if (!physics_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(physics_file));
+			if (!json_buffer.is_empty()) {
+				_load_physics(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+	{
+		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
+		if (!user_data_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(user_data_file));
+			if (!json_buffer.is_empty()) {
+				_load_user_data(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+
+	model_matrix = CSM_NEW Csm::CubismModelMatrix(canvas_info.width(), canvas_info.height());
+	ERR_FAIL_COND(!model_matrix);
+
+	Csm::csmMap<Csm::csmString, Csm::csmFloat32> layout;
+	setting_json->GetLayoutMap(layout);
+	model_matrix->SetupFromLayout(layout);
+
+	initialized = true;
+}
+
+bool Live2DUserModel::is_using_masking() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking;
+}
+
+bool Live2DUserModel::is_using_masking_for_offscreen() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking_for_offscreen;
+}
+
+bool Live2DUserModel::is_blend_mode_enabled() const {
+	ERR_FAIL_COND_V(!model, false);
+	return model->IsBlendModeEnabled();
+}
+
+int32_t Live2DUserModel::get_model_offscreen_count() const {
+	ERR_FAIL_COND_V(!model, -1);
+	return model->GetOffscreenCount();
+}
+
+Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
+	return canvas_info;
+}
+
+void Live2DUserModel::update_model_parameters(float p_delta_time) {
 	ERR_FAIL_COND(!model);
 
 	const Csm::csmFloat32 dt = p_delta_time;
@@ -280,17 +231,38 @@ void Live2DUserModel::update(float p_delta_time) {
 	model->AddParameterValue(id_param_eye_ball_x, drag_x);
 	model->AddParameterValue(id_param_eye_ball_y, drag_y);
 
-	if (breath != nullptr) {
-		breath->UpdateParameters(model, dt);
-	}
 	if (physics != nullptr) {
 		physics->Evaluate(model, dt);
 	}
 	if (pose != nullptr) {
 		pose->UpdateParameters(model, dt);
 	}
+}
 
+void Live2DUserModel::update_model_state() {
+	ERR_FAIL_COND(!model);
 	model->Update();
+}
+
+void Live2DUserModel::delete_renderer() {
+	if (renderer) {
+		memdelete(renderer);
+		renderer = nullptr;
+	}
+}
+
+void Live2DUserModel::create_renderer(const Live2DRenderContext &p_context) {
+	ERR_FAIL_COND(!model);
+
+	delete_renderer();
+
+	renderer = memnew(Live2DRenderer(p_context, *model));
+	ERR_FAIL_COND(!renderer);
+}
+
+void Live2DUserModel::update_mask_size(const Vector2i &p_size) {
+	ERR_FAIL_COND(!renderer);
+	renderer->update_mask_size(p_size);
 }
 
 void Live2DUserModel::set_mvp_matrix(Csm::CubismMatrix44 &p_matrix) {
