@@ -60,6 +60,7 @@ private:
 
 	void _create_renderer();
 
+	void _sync_mask_viewport_enabled();
 	void _sync_viewport_configs();
 
 #ifdef DEBUG_ENABLED

@@ -150,6 +150,7 @@ private:
 	Vector<OffscreenRenderData> offscreens;
 
 	Vector<int32_t> prev_render_orders;
+	Vector<int32_t> prev_offscreen_pass_orders;
 	Vector<int32_t> offscreen_pass_orders;
 
 	MaskRenderState drawable_masks;

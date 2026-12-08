@@ -182,6 +182,14 @@ void Live2DModelInstance::_notification(int p_what) {
 #endif
 		} break;
 
+		case NOTIFICATION_ENTER_TREE: {
+			_sync_mask_viewport_enabled();
+		} break;
+
+		case NOTIFICATION_VISIBILITY_CHANGED: {
+			_sync_mask_viewport_enabled();
+		} break;
+
 		default:
 			break;
 	}
@@ -387,7 +395,6 @@ void Live2DModelInstance::_create_renderer() {
 		if (drawable_mask_group.is_empty()) {
 			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", defualt_mask_size);
 		}
-		drawable_mask_group.set_viewport_enabled(true);
 	} else if (!drawable_mask_group.is_empty()) {
 		drawable_mask_group.queue_free_last_viewport();
 	}
@@ -395,7 +402,6 @@ void Live2DModelInstance::_create_renderer() {
 		if (offscreen_mask_group.is_empty()) {
 			offscreen_mask_group.add_viewport_to_node(this, "OffscreenMaskViewport", "OffscreenMaskCanvas", defualt_mask_size);
 		}
-		offscreen_mask_group.set_viewport_enabled(true);
 	} else if (!offscreen_mask_group.is_empty()) {
 		offscreen_mask_group.queue_free_last_viewport();
 	}
@@ -443,6 +449,13 @@ void Live2DModelInstance::_create_renderer() {
 
 	user_model->create_renderer(render_context);
 	user_model->update_mask_size(get_mask_size());
+	_sync_mask_viewport_enabled();
+}
+
+void Live2DModelInstance::_sync_mask_viewport_enabled() {
+	const bool enabled = is_visible_in_tree();
+	drawable_mask_group.set_viewport_enabled(enabled);
+	offscreen_mask_group.set_viewport_enabled(enabled);
 }
 
 void Live2DModelInstance::_sync_viewport_configs() {
@@ -575,6 +588,9 @@ String Live2DModelInstance::get_model_entry() const {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
+	if (drawable_mask_group.is_empty() && offscreen_mask_group.is_empty()) {
+		WARN_PRINT("[GDLive2D] Setting mask_size has no effect on a model without clipping masks.");
+	}
 	drawable_mask_group.set_viewport_size(p_size);
 	offscreen_mask_group.set_viewport_size(p_size);
 

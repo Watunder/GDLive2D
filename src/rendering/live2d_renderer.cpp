@@ -257,16 +257,16 @@ void Live2DRenderer::_update_mask_texture(MaskRenderState &r_state, const Vector
 	RenderingServer *rs = RenderingServer::get_singleton();
 	const int32_t viewport_count = p_viewport_rids.size();
 	r_state.texture_rids.resize(viewport_count);
-	bool changed = false;
+	bool texture_changed = false;
 	for (int32_t i = 0; i < viewport_count; ++i) {
 		const RID texture_rid = rs->viewport_get_texture(p_viewport_rids[i]);
 		if (texture_rid.is_valid() && texture_rid != r_state.texture_rids[i]) {
 			r_state.texture_rids.write[i] = texture_rid;
-			changed = true;
+			texture_changed = true;
 		}
 	}
 
-	if (!changed || r_state.holders.size() != r_state.manager->get_mask_context_count()) {
+	if (!texture_changed || r_state.holders.size() != r_state.manager->get_mask_context_count()) {
 		return;
 	}
 
@@ -563,10 +563,21 @@ void Live2DRenderer::_sort_offscreen_viewports(const RID &p_root_viewport_rid) {
 	ERR_FAIL_COND(!p_root_viewport_rid.is_valid());
 	ERR_FAIL_COND(offscreen_pass_orders.is_empty());
 
+	bool order_changed = prev_offscreen_pass_orders.size() != offscreen_pass_orders.size();
+	if (!order_changed) {
+		order_changed = memcmp(offscreen_pass_orders.ptr(), prev_offscreen_pass_orders.ptr(), offscreen_pass_orders.size() * sizeof(int32_t)) != 0;
+	}
+
 	RenderingServer *rs = RenderingServer::get_singleton();
 
 	RID next = p_root_viewport_rid;
 	if (blend_target) {
+		if (order_changed) {
+			// Ensure sorted_active_viewports_dirty = true.
+			rs->viewport_set_active(render_context.blend_viewport_rid, false);
+			rs->viewport_set_active(render_context.blend_viewport_rid, true);
+		}
+
 		rs->viewport_set_parent_viewport(render_context.blend_viewport_rid, p_root_viewport_rid);
 		next = render_context.blend_viewport_rid;
 	}
@@ -579,6 +590,10 @@ void Live2DRenderer::_sort_offscreen_viewports(const RID &p_root_viewport_rid) {
 		}
 		rs->viewport_set_parent_viewport(viewport_rid, next);
 		next = viewport_rid;
+	}
+
+	if (order_changed) {
+		prev_offscreen_pass_orders = offscreen_pass_orders;
 	}
 }
 
@@ -799,11 +814,11 @@ void Live2DRenderer::_update_render_orders(Csm::CubismModel &p_model) {
 	const int32_t offscreen_count = p_model.GetOffscreenCount();
 	const int32_t total_count = drawable_count + offscreen_count;
 
-	bool changed = prev_render_orders.size() != total_count;
-	if (!changed) {
-		changed = memcmp(render_orders, prev_render_orders.ptr(), total_count * sizeof(int32_t)) != 0;
+	bool order_changed = prev_render_orders.size() != total_count;
+	if (!order_changed) {
+		order_changed = memcmp(render_orders, prev_render_orders.ptr(), total_count * sizeof(int32_t)) != 0;
 	}
-	if (!changed) {
+	if (!order_changed) {
 		return;
 	}
 
