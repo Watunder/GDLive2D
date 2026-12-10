@@ -11,6 +11,8 @@ using namespace godot;
 
 #include <CubismFramework.hpp>
 #include <CubismModelSettingJson.hpp>
+#include <Effect/CubismBreath.hpp>
+#include <Effect/CubismEyeBlink.hpp>
 #include <Effect/CubismPose.hpp>
 #include <Id/CubismId.hpp>
 #include <Math/CubismModelMatrix.hpp>
@@ -52,16 +54,19 @@ private:
 	const Csm::CubismId *id_param_eye_ball_x = nullptr;
 	const Csm::CubismId *id_param_eye_ball_y = nullptr;
 
-	Csm::CubismTargetPoint *drag_manager = nullptr;
+	Csm::CubismMoc *moc = nullptr;
+	Csm::CubismModel *model = nullptr;
 
 	float drag_x = 0.0f;
 	float drag_y = 0.0f;
 
-	Csm::CubismMoc *moc = nullptr;
-	Csm::CubismModel *model = nullptr;
-
-	Csm::CubismPose *pose = nullptr;
+	// Declared in the order they modify the model parameters each frame.
+	Csm::CubismTargetPoint *drag_manager = nullptr;
+	Csm::CubismEyeBlink *eye_blink = nullptr;
+	Csm::CubismBreath *breath = nullptr;
 	Csm::CubismPhysics *physics = nullptr;
+	Csm::CubismPose *pose = nullptr;
+
 	Csm::CubismModelUserData *model_user_data = nullptr;
 
 	Csm::CubismModelMatrix *model_matrix = nullptr;
@@ -70,6 +75,8 @@ private:
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
 	void _load_physics(const uint8_t *p_buffer, int64_t p_size);
 	void _load_user_data(const uint8_t *p_buffer, int64_t p_size);
+
+	void _setup_effects();
 
 public:
 	Live2DUserModel();
@@ -90,7 +97,7 @@ public:
 	int32_t get_model_offscreen_count() const;
 	CanvasInfo get_model_canvas_info() const;
 
-	void update_model_parameters(float p_delta_time);
+	void update_model_parameters(float p_delta_time, bool p_motion_updated);
 
 	void update_model_state();
 

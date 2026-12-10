@@ -38,14 +38,14 @@ Live2DUserModel::~Live2DUserModel() {
 void Live2DUserModel::_load_model(const uint8_t *p_buffer, int64_t p_size) {
 	moc = Csm::CubismMoc::Create(p_buffer, p_size, true);
 
-	if (moc == nullptr) {
+	if (!moc) {
 		CubismLogError("Failed to CubismMoc::Create().");
 		return;
 	}
 
 	model = moc->CreateModel();
 
-	if (model == nullptr) {
+	if (!model) {
 		CubismLogError("Failed to CreateModel().");
 		return;
 	}
@@ -74,6 +74,38 @@ void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 	model_user_data = Csm::CubismModelUserData::Create(p_buffer, p_size);
 }
 
+void Live2DUserModel::_setup_effects() {
+	ERR_FAIL_COND(!model);
+	ERR_FAIL_COND(!setting_json);
+
+	if (setting_json->GetEyeBlinkParameterCount() > 0) {
+		eye_blink = Csm::CubismEyeBlink::Create(setting_json);
+		if (!eye_blink) {
+			CubismLogError("Failed to Create EyeBlink().");
+		}
+	}
+
+	breath = Csm::CubismBreath::Create();
+	if (!breath) {
+		CubismLogError("Failed to Create Breath().");
+		return;
+	}
+
+	// Standard breath parameters, mirroring the official LAppModel setup.
+	Csm::csmVector<Csm::CubismBreath::BreathParameterData> breath_parameters;
+	auto add_parameter = [this, &breath_parameters](const Csm::CubismId *p_id, float p_offset, float p_peak, float p_cycle, float p_weight) {
+		if (p_id && model->GetParameterIndex(p_id) != -1) {
+			breath_parameters.PushBack(Csm::CubismBreath::BreathParameterData(p_id, p_offset, p_peak, p_cycle, p_weight));
+		}
+	};
+	add_parameter(id_param_angle_x, 0.0f, 15.0f, 6.5345f, 0.5f);
+	add_parameter(id_param_angle_y, 0.0f, 8.0f, 3.5345f, 0.5f);
+	add_parameter(id_param_angle_z, 0.0f, 10.0f, 5.5345f, 0.5f);
+	add_parameter(id_param_body_angle_x, 0.0f, 4.0f, 15.5345f, 0.5f);
+	add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f);
+	breath->SetParameters(breath_parameters);
+}
+
 void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_json_path);
 	if (json_buffer.is_empty()) {
@@ -90,9 +122,6 @@ void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	if (setting_json->GetHitAreasCount() > 0) {
 		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");
 	}
-	if (setting_json->GetEyeBlinkParameterCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The EyeBlink feature is not implemented.");
-	}
 	if (setting_json->GetLipSyncParameterCount() > 0) {
 		WARN_PRINT_ONCE("[GDLive2D] The LipSync feature is not implemented.");
 	}
@@ -103,13 +132,9 @@ Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
 }
 
 void Live2DUserModel::release_model() {
-	if (moc) {
-		moc->DeleteModel(model);
-		Csm::CubismMoc::Delete(moc);
-		moc = nullptr;
-		model = nullptr;
-	}
+	initialized = false;
 
+	// Released in reverse of the per-frame parameter update order.
 	if (pose) {
 		Csm::CubismPose::Delete(pose);
 		pose = nullptr;
@@ -118,6 +143,15 @@ void Live2DUserModel::release_model() {
 		Csm::CubismPhysics::Delete(physics);
 		physics = nullptr;
 	}
+	if (breath) {
+		Csm::CubismBreath::Delete(breath);
+		breath = nullptr;
+	}
+	if (eye_blink) {
+		Csm::CubismEyeBlink::Delete(eye_blink);
+		eye_blink = nullptr;
+	}
+
 	if (model_user_data) {
 		Csm::CubismModelUserData::Delete(model_user_data);
 		model_user_data = nullptr;
@@ -127,12 +161,21 @@ void Live2DUserModel::release_model() {
 		CSM_DELETE(model_matrix);
 		model_matrix = nullptr;
 	}
+
+	if (moc) {
+		if (model) {
+			moc->DeleteModel(model);
+			model = nullptr;
+		}
+
+		Csm::CubismMoc::Delete(moc);
+		moc = nullptr;
+	}
 }
 
 void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArray &p_moc_data) {
+	delete_renderer();
 	release_model();
-
-	initialized = false;
 
 	_load_model(p_moc_data.ptr(), p_moc_data.size());
 	ERR_FAIL_COND(!model);
@@ -169,6 +212,7 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 			}
 		}
 	}
+	_setup_effects();
 	{
 		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
 		if (!user_data_file.is_empty()) {
@@ -213,8 +257,11 @@ Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
 	return canvas_info;
 }
 
-void Live2DUserModel::update_model_parameters(float p_delta_time) {
+void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_updated) {
 	ERR_FAIL_COND(!model);
+
+	// Snapshot the user parameter input (motion/script values) before applying effects.
+	model->SaveParameters();
 
 	const Csm::csmFloat32 dt = p_delta_time;
 
@@ -231,6 +278,13 @@ void Live2DUserModel::update_model_parameters(float p_delta_time) {
 	model->AddParameterValue(id_param_eye_ball_x, drag_x);
 	model->AddParameterValue(id_param_eye_ball_y, drag_y);
 
+	// Official update order: eye blink, breath, physics, pose.
+	if (eye_blink != nullptr && !p_motion_updated) {
+		eye_blink->UpdateParameters(model, dt);
+	}
+	if (breath != nullptr) {
+		breath->UpdateParameters(model, dt);
+	}
 	if (physics != nullptr) {
 		physics->Evaluate(model, dt);
 	}
@@ -242,6 +296,9 @@ void Live2DUserModel::update_model_parameters(float p_delta_time) {
 void Live2DUserModel::update_model_state() {
 	ERR_FAIL_COND(!model);
 	model->Update();
+
+	// Restore the parameter input so effects never accumulate across frames.
+	model->LoadParameters();
 }
 
 void Live2DUserModel::delete_renderer() {

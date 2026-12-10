@@ -148,7 +148,8 @@ void Live2DModelInstance::_notification(int p_what) {
 			_sync_viewport_configs();
 
 			const float delta = get_process_delta_time();
-			user_model->update_model_parameters(delta);
+			const bool motion_updated = animation_player != nullptr && animation_player->is_playing();
+			user_model->update_model_parameters(delta, motion_updated);
 
 			user_model->update_model_state();
 
@@ -558,8 +559,6 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!setting);
 
 	const String model_dir = path.get_base_dir();
-
-	user_model->delete_renderer();
 
 	_setup_moc_file(model_dir);
 	ERR_FAIL_COND(!moc_file.is_valid());
