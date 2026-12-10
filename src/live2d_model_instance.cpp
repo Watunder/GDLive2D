@@ -212,8 +212,12 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_mask_size", "size"), &Live2DModelInstance::set_mask_size);
 	ClassDB::bind_method(D_METHOD("get_mask_size"), &Live2DModelInstance::get_mask_size);
 
+	ClassDB::bind_method(D_METHOD("set_drag_position", "position"), &Live2DModelInstance::set_drag_position);
+	ClassDB::bind_method(D_METHOD("get_drag_position"), &Live2DModelInstance::get_drag_position);
+
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE, "*.model3.json"), "set_model_entry", "get_model_entry");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "mask_size", PROPERTY_HINT_NONE, "suffix:px"), "set_mask_size", "get_mask_size");
+	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "drag_position", PROPERTY_HINT_RANGE, "-1,1,0.01"), "set_drag_position", "get_drag_position");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "moc_file", PROPERTY_HINT_RESOURCE_TYPE, "Live2DMocFile", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "", "get_moc_file");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "textures", PROPERTY_HINT_ARRAY_TYPE, "Texture2D", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "", "get_textures");
 }
@@ -612,6 +616,18 @@ Vector2i Live2DModelInstance::get_mask_size() const {
 	}
 
 	return Vector2i(2, 2);
+}
+
+void Live2DModelInstance::set_drag_position(const Vector2 &p_position) {
+	drag_position = p_position;
+
+	if (user_model) {
+		user_model->set_dragging(p_position.x, p_position.y);
+	}
+}
+
+Vector2 Live2DModelInstance::get_drag_position() const {
+	return drag_position;
 }
 
 Rect2 Live2DModelInstance::get_local_rect() const {

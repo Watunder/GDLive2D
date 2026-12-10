@@ -85,25 +85,42 @@ void Live2DUserModel::_setup_effects() {
 		}
 	}
 
+	look = Csm::CubismLook::Create();
+	if (!look) {
+		CubismLogError("Failed to Create Look().");
+	} else {
+		Csm::csmVector<Csm::CubismLook::LookParameterData> look_parameters;
+		auto add_look_parameter = [this, &look_parameters](const Csm::CubismId *p_id, float p_factor_x, float p_factor_y, float p_factor_xy) {
+			if (p_id && model->GetParameterIndex(p_id) != -1) {
+				look_parameters.PushBack(Csm::CubismLook::LookParameterData(p_id, p_factor_x, p_factor_y, p_factor_xy));
+			}
+		};
+		add_look_parameter(id_param_angle_x, 30.0f, 0.0f, 0.0f);
+		add_look_parameter(id_param_angle_y, 0.0f, 30.0f, 0.0f);
+		add_look_parameter(id_param_angle_z, 0.0f, 0.0f, -30.0f);
+		add_look_parameter(id_param_body_angle_x, 10.0f, 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_x, 1.0f, 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_y, 0.0f, 1.0f, 0.0f);
+		look->SetParameters(look_parameters);
+	}
+
 	breath = Csm::CubismBreath::Create();
 	if (!breath) {
 		CubismLogError("Failed to Create Breath().");
-		return;
+	} else {
+		Csm::csmVector<Csm::CubismBreath::BreathParameterData> breath_parameters;
+		auto add_parameter = [this, &breath_parameters](const Csm::CubismId *p_id, float p_offset, float p_peak, float p_cycle, float p_weight) {
+			if (p_id && model->GetParameterIndex(p_id) != -1) {
+				breath_parameters.PushBack(Csm::CubismBreath::BreathParameterData(p_id, p_offset, p_peak, p_cycle, p_weight));
+			}
+		};
+		add_parameter(id_param_angle_x, 0.0f, 15.0f, 6.5345f, 0.5f);
+		add_parameter(id_param_angle_y, 0.0f, 8.0f, 3.5345f, 0.5f);
+		add_parameter(id_param_angle_z, 0.0f, 10.0f, 5.5345f, 0.5f);
+		add_parameter(id_param_body_angle_x, 0.0f, 4.0f, 15.5345f, 0.5f);
+		add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f);
+		breath->SetParameters(breath_parameters);
 	}
-
-	// Standard breath parameters, mirroring the official LAppModel setup.
-	Csm::csmVector<Csm::CubismBreath::BreathParameterData> breath_parameters;
-	auto add_parameter = [this, &breath_parameters](const Csm::CubismId *p_id, float p_offset, float p_peak, float p_cycle, float p_weight) {
-		if (p_id && model->GetParameterIndex(p_id) != -1) {
-			breath_parameters.PushBack(Csm::CubismBreath::BreathParameterData(p_id, p_offset, p_peak, p_cycle, p_weight));
-		}
-	};
-	add_parameter(id_param_angle_x, 0.0f, 15.0f, 6.5345f, 0.5f);
-	add_parameter(id_param_angle_y, 0.0f, 8.0f, 3.5345f, 0.5f);
-	add_parameter(id_param_angle_z, 0.0f, 10.0f, 5.5345f, 0.5f);
-	add_parameter(id_param_body_angle_x, 0.0f, 4.0f, 15.5345f, 0.5f);
-	add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f);
-	breath->SetParameters(breath_parameters);
 }
 
 void Live2DUserModel::load_setting_json(const String &p_json_path) {
@@ -146,6 +163,10 @@ void Live2DUserModel::release_model() {
 	if (breath) {
 		Csm::CubismBreath::Delete(breath);
 		breath = nullptr;
+	}
+	if (look) {
+		Csm::CubismLook::Delete(look);
+		look = nullptr;
 	}
 	if (eye_blink) {
 		Csm::CubismEyeBlink::Delete(eye_blink);
@@ -190,6 +211,9 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
 	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
 
+	model_matrix = CSM_NEW Csm::CubismModelMatrix(canvas_info.width(), canvas_info.height());
+	ERR_FAIL_COND(!model_matrix);
+
 	using_masking = model->IsUsingMasking();
 	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
 
@@ -223,9 +247,6 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 		}
 	}
 
-	model_matrix = CSM_NEW Csm::CubismModelMatrix(canvas_info.width(), canvas_info.height());
-	ERR_FAIL_COND(!model_matrix);
-
 	Csm::csmMap<Csm::csmString, Csm::csmFloat32> layout;
 	setting_json->GetLayoutMap(layout);
 	model_matrix->SetupFromLayout(layout);
@@ -257,30 +278,29 @@ Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
 	return canvas_info;
 }
 
+void Live2DUserModel::set_dragging(float p_x, float p_y) {
+	if (!drag_manager) {
+		return;
+	}
+
+	drag_manager->Set(CLAMP(p_x, -1.0f, 1.0f), CLAMP(p_y, -1.0f, 1.0f));
+}
+
 void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_updated) {
 	ERR_FAIL_COND(!model);
 
-	// Snapshot the user parameter input (motion/script values) before applying effects.
+	// Snapshot the user parameter input before applying effects.
 	model->SaveParameters();
 
 	const Csm::csmFloat32 dt = p_delta_time;
 
-	// Dragging has no effect
-	drag_manager->Update(dt);
-
-	drag_x = drag_manager->GetX();
-	drag_y = drag_manager->GetY();
-
-	model->AddParameterValue(id_param_angle_x, drag_x * 30.0f);
-	model->AddParameterValue(id_param_angle_y, drag_y * 30.0f);
-	model->AddParameterValue(id_param_angle_z, drag_x * drag_y * -30.0f);
-	model->AddParameterValue(id_param_body_angle_x, drag_x * 10.0f);
-	model->AddParameterValue(id_param_eye_ball_x, drag_x);
-	model->AddParameterValue(id_param_eye_ball_y, drag_y);
-
-	// Official update order: eye blink, breath, physics, pose.
+	// Official update order: eye blink, look, breath, physics, pose.
 	if (eye_blink != nullptr && !p_motion_updated) {
 		eye_blink->UpdateParameters(model, dt);
+	}
+	if (look != nullptr) {
+		drag_manager->Update(dt);
+		look->UpdateParameters(model, drag_manager->GetX(), drag_manager->GetY());
 	}
 	if (breath != nullptr) {
 		breath->UpdateParameters(model, dt);

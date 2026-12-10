@@ -38,6 +38,7 @@ private:
 	ViewportGroup offscreen_group;
 
 	String model_entry_path;
+	Vector2 drag_position;
 
 	Ref<Live2DMocFile> moc_file;
 	Vector<Ref<Texture2D>> textures;
@@ -89,6 +90,9 @@ public:
 
 	void set_mask_size(const Vector2i &p_size);
 	Vector2i get_mask_size() const;
+
+	void set_drag_position(const Vector2 &p_position);
+	Vector2 get_drag_position() const;
 
 	Ref<Live2DMocFile> get_moc_file() const;
 	TypedArray<Texture2D> get_textures() const;

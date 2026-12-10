@@ -13,6 +13,7 @@ using namespace godot;
 #include <CubismModelSettingJson.hpp>
 #include <Effect/CubismBreath.hpp>
 #include <Effect/CubismEyeBlink.hpp>
+#include <Effect/CubismLook.hpp>
 #include <Effect/CubismPose.hpp>
 #include <Id/CubismId.hpp>
 #include <Math/CubismModelMatrix.hpp>
@@ -47,6 +48,10 @@ private:
 
 	Csm::CubismModelSettingJson *setting_json = nullptr;
 
+	Csm::CubismMoc *moc = nullptr;
+	Csm::CubismModel *model = nullptr;
+	Csm::CubismModelMatrix *model_matrix = nullptr;
+
 	const Csm::CubismId *id_param_angle_x = nullptr;
 	const Csm::CubismId *id_param_angle_y = nullptr;
 	const Csm::CubismId *id_param_angle_z = nullptr;
@@ -54,22 +59,16 @@ private:
 	const Csm::CubismId *id_param_eye_ball_x = nullptr;
 	const Csm::CubismId *id_param_eye_ball_y = nullptr;
 
-	Csm::CubismMoc *moc = nullptr;
-	Csm::CubismModel *model = nullptr;
-
-	float drag_x = 0.0f;
-	float drag_y = 0.0f;
+	Csm::CubismTargetPoint *drag_manager = nullptr;
 
 	// Declared in the order they modify the model parameters each frame.
-	Csm::CubismTargetPoint *drag_manager = nullptr;
 	Csm::CubismEyeBlink *eye_blink = nullptr;
+	Csm::CubismLook *look = nullptr;
 	Csm::CubismBreath *breath = nullptr;
 	Csm::CubismPhysics *physics = nullptr;
 	Csm::CubismPose *pose = nullptr;
 
 	Csm::CubismModelUserData *model_user_data = nullptr;
-
-	Csm::CubismModelMatrix *model_matrix = nullptr;
 
 	void _load_model(const uint8_t *p_buffer, int64_t p_size);
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
@@ -96,6 +95,8 @@ public:
 
 	int32_t get_model_offscreen_count() const;
 	CanvasInfo get_model_canvas_info() const;
+
+	void set_dragging(float p_x, float p_y);
 
 	void update_model_parameters(float p_delta_time, bool p_motion_updated);
 
