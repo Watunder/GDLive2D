@@ -70,7 +70,10 @@ private:
 	Csm::CubismPhysics *physics = nullptr;
 	Csm::CubismPose *pose = nullptr;
 
+	// Effect toggles applied from Live2DModelSettings.
 	bool eye_blink_enabled = true;
+	bool look_enabled = true;
+	bool breath_enabled = true;
 
 	Csm::CubismModelUserData *model_user_data = nullptr;
 

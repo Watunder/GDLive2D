@@ -102,6 +102,8 @@ void Live2DUserModel::apply_model_settings(const Live2DModelSettings &p_settings
 	ERR_FAIL_COND(!model);
 
 	eye_blink_enabled = p_settings.get_eye_blink_enabled();
+	look_enabled = p_settings.get_look_enabled();
+	breath_enabled = p_settings.get_breath_enabled();
 	if (eye_blink) {
 		eye_blink->SetBlinkingInterval(p_settings.get_eye_blink_interval());
 		eye_blink->SetBlinkingSettings(p_settings.get_eye_blink_closing(), p_settings.get_eye_blink_closed(), p_settings.get_eye_blink_opening());
@@ -321,10 +323,13 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 		eye_blink->UpdateParameters(model, dt);
 	}
 	if (look != nullptr) {
+		// Keep the drag smoothing current so re-enabling look does not snap.
 		drag_manager->Update(dt);
-		look->UpdateParameters(model, drag_manager->GetX(), drag_manager->GetY());
+		if (look_enabled) {
+			look->UpdateParameters(model, drag_manager->GetX(), drag_manager->GetY());
+		}
 	}
-	if (breath != nullptr) {
+	if (breath != nullptr && breath_enabled) {
 		breath->UpdateParameters(model, dt);
 	}
 	if (physics != nullptr) {

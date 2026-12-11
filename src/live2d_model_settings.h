@@ -31,16 +31,19 @@ class Live2DModelSettings : public Resource {
 
 private:
 	bool eye_blink_enabled = true;
+	// Eye blink interval and closing, closed, opening durations, in seconds.
 	float eye_blink_interval = 4.0f;
 	float eye_blink_closing = 0.1f;
 	float eye_blink_closed = 0.05f;
 	float eye_blink_opening = 0.15f;
 
+	bool look_enabled = true;
 	// Look factor per angle axis, in degrees.
 	Vector3 look_angle = Vector3(30.0f, 30.0f, -30.0f);
 	float look_body_angle_x = 10.0f;
 	Vector2 look_eye_ball = Vector2(1.0f, 1.0f);
 
+	bool breath_enabled = true;
 	// Breath offset, peak, cycle and weight per angle axis.
 	Vector3 breath_angle_offset;
 	Vector3 breath_angle_peak = Vector3(15.0f, 8.0f, 10.0f);
@@ -65,10 +68,12 @@ public:
 	LIVE2D_MODEL_SETTING(float, eye_blink_closed)
 	LIVE2D_MODEL_SETTING(float, eye_blink_opening)
 
+	LIVE2D_MODEL_SETTING(bool, look_enabled)
 	LIVE2D_MODEL_SETTING(Vector3, look_angle)
 	LIVE2D_MODEL_SETTING(float, look_body_angle_x)
 	LIVE2D_MODEL_SETTING(Vector2, look_eye_ball)
 
+	LIVE2D_MODEL_SETTING(bool, breath_enabled)
 	LIVE2D_MODEL_SETTING(Vector3, breath_angle_offset)
 	LIVE2D_MODEL_SETTING(Vector3, breath_angle_peak)
 	LIVE2D_MODEL_SETTING(Vector3, breath_angle_cycle)
