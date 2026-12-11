@@ -20,6 +20,7 @@ using namespace godot;
 #endif
 
 #include "live2d_moc_file.h"
+#include "live2d_model_settings.h"
 #include "live2d_user_model.h"
 #include "utils/viewport_group.h"
 
@@ -36,6 +37,8 @@ private:
 
 	ViewportGroup blend_group;
 	ViewportGroup offscreen_group;
+
+	Ref<Live2DModelSettings> model_settings;
 
 	String model_entry_path;
 	Vector2 drag_position;
@@ -55,6 +58,8 @@ private:
 
 	void _update_animation_player(const String &p_model_dir);
 	void _update_model_properties();
+
+	void _apply_model_settings();
 
 	Size2 _get_screen_size();
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
@@ -87,6 +92,9 @@ protected:
 public:
 	void set_model_entry(const String &p_model_entry_path);
 	String get_model_entry() const;
+
+	void set_model_settings(const Ref<Live2DModelSettings> &p_model_settings);
+	Ref<Live2DModelSettings> get_model_settings() const;
 
 	void set_mask_size(const Vector2i &p_size);
 	Vector2i get_mask_size() const;

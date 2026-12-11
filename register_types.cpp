@@ -18,6 +18,7 @@ using namespace godot;
 #include "src/live2d_expression.h"
 #include "src/live2d_moc_file.h"
 #include "src/live2d_model_instance.h"
+#include "src/live2d_model_settings.h"
 #include "src/live2d_motion.h"
 #include "src/rendering/live2d_shader_library.h"
 
@@ -85,6 +86,8 @@ void initialize_live2d_module(ModuleInitializationLevel p_level) {
 		GDREGISTER_CLASS(ResourceFormatLoaderLive2DMotion);
 		GDREGISTER_CLASS(Live2DExpression);
 		GDREGISTER_CLASS(ResourceFormatLoaderLive2DExpression);
+
+		GDREGISTER_CLASS(Live2DModelSettings);
 
 		GDREGISTER_CLASS(Live2DModelInstance);
 		GDREGISTER_CLASS(ResourceFormatLoaderLive2DModel);

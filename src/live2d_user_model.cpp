@@ -7,6 +7,8 @@ using namespace godot;
 #include "core/io/file_access.h"
 #endif
 
+#include "live2d_model_settings.h"
+
 #include <CubismDefaultParameterId.hpp>
 #include <CubismModelSettingJson.hpp>
 #include <Id/CubismIdManager.hpp>
@@ -88,37 +90,57 @@ void Live2DUserModel::_setup_effects() {
 	look = Csm::CubismLook::Create();
 	if (!look) {
 		CubismLogError("Failed to Create Look().");
-	} else {
+	}
+
+	breath = Csm::CubismBreath::Create();
+	if (!breath) {
+		CubismLogError("Failed to Create Breath().");
+	}
+}
+
+void Live2DUserModel::apply_model_settings(const Live2DModelSettings &p_settings) {
+	ERR_FAIL_COND(!model);
+
+	eye_blink_enabled = p_settings.get_eye_blink_enabled();
+	if (eye_blink) {
+		eye_blink->SetBlinkingInterval(p_settings.get_eye_blink_interval());
+		eye_blink->SetBlinkingSettings(p_settings.get_eye_blink_closing(), p_settings.get_eye_blink_closed(), p_settings.get_eye_blink_opening());
+	}
+
+	if (look) {
 		Csm::csmVector<Csm::CubismLook::LookParameterData> look_parameters;
 		auto add_look_parameter = [this, &look_parameters](const Csm::CubismId *p_id, float p_factor_x, float p_factor_y, float p_factor_xy) {
 			if (p_id && model->GetParameterIndex(p_id) != -1) {
 				look_parameters.PushBack(Csm::CubismLook::LookParameterData(p_id, p_factor_x, p_factor_y, p_factor_xy));
 			}
 		};
-		add_look_parameter(id_param_angle_x, 30.0f, 0.0f, 0.0f);
-		add_look_parameter(id_param_angle_y, 0.0f, 30.0f, 0.0f);
-		add_look_parameter(id_param_angle_z, 0.0f, 0.0f, -30.0f);
-		add_look_parameter(id_param_body_angle_x, 10.0f, 0.0f, 0.0f);
-		add_look_parameter(id_param_eye_ball_x, 1.0f, 0.0f, 0.0f);
-		add_look_parameter(id_param_eye_ball_y, 0.0f, 1.0f, 0.0f);
+		const Vector3 angle_factor = p_settings.get_look_angle();
+		const Vector2 eye_ball_factor = p_settings.get_look_eye_ball();
+		add_look_parameter(id_param_angle_x, angle_factor.x, 0.0f, 0.0f);
+		add_look_parameter(id_param_angle_y, 0.0f, angle_factor.y, 0.0f);
+		add_look_parameter(id_param_angle_z, 0.0f, 0.0f, angle_factor.z);
+		add_look_parameter(id_param_body_angle_x, p_settings.get_look_body_angle_x(), 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_x, eye_ball_factor.x, 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_y, 0.0f, eye_ball_factor.y, 0.0f);
 		look->SetParameters(look_parameters);
 	}
 
-	breath = Csm::CubismBreath::Create();
-	if (!breath) {
-		CubismLogError("Failed to Create Breath().");
-	} else {
+	if (breath) {
 		Csm::csmVector<Csm::CubismBreath::BreathParameterData> breath_parameters;
 		auto add_parameter = [this, &breath_parameters](const Csm::CubismId *p_id, float p_offset, float p_peak, float p_cycle, float p_weight) {
 			if (p_id && model->GetParameterIndex(p_id) != -1) {
 				breath_parameters.PushBack(Csm::CubismBreath::BreathParameterData(p_id, p_offset, p_peak, p_cycle, p_weight));
 			}
 		};
-		add_parameter(id_param_angle_x, 0.0f, 15.0f, 6.5345f, 0.5f);
-		add_parameter(id_param_angle_y, 0.0f, 8.0f, 3.5345f, 0.5f);
-		add_parameter(id_param_angle_z, 0.0f, 10.0f, 5.5345f, 0.5f);
-		add_parameter(id_param_body_angle_x, 0.0f, 4.0f, 15.5345f, 0.5f);
-		add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), 0.5f, 0.5f, 3.2345f, 0.5f);
+		const Vector3 angle_offset = p_settings.get_breath_angle_offset();
+		const Vector3 angle_peak = p_settings.get_breath_angle_peak();
+		const Vector3 angle_cycle = p_settings.get_breath_angle_cycle();
+		const Vector3 angle_weight = p_settings.get_breath_angle_weight();
+		add_parameter(id_param_angle_x, angle_offset.x, angle_peak.x, angle_cycle.x, angle_weight.x);
+		add_parameter(id_param_angle_y, angle_offset.y, angle_peak.y, angle_cycle.y, angle_weight.y);
+		add_parameter(id_param_angle_z, angle_offset.z, angle_peak.z, angle_cycle.z, angle_weight.z);
+		add_parameter(id_param_body_angle_x, p_settings.get_breath_body_angle_x_offset(), p_settings.get_breath_body_angle_x_peak(), p_settings.get_breath_body_angle_x_cycle(), p_settings.get_breath_body_angle_x_weight());
+		add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), p_settings.get_breath_breath_offset(), p_settings.get_breath_breath_peak(), p_settings.get_breath_breath_cycle(), p_settings.get_breath_breath_weight());
 		breath->SetParameters(breath_parameters);
 	}
 }
@@ -295,7 +317,7 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 	const Csm::csmFloat32 dt = p_delta_time;
 
 	// Official update order: eye blink, look, breath, physics, pose.
-	if (eye_blink != nullptr && !p_motion_updated) {
+	if (eye_blink != nullptr && eye_blink_enabled && !p_motion_updated) {
 		eye_blink->UpdateParameters(model, dt);
 	}
 	if (look != nullptr) {

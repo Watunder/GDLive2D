@@ -23,6 +23,8 @@ using namespace godot;
 #include <Model/CubismModelUserData.hpp>
 #include <Physics/CubismPhysics.hpp>
 
+class Live2DModelSettings;
+
 class Live2DUserModel {
 public:
 	struct CanvasInfo {
@@ -68,6 +70,8 @@ private:
 	Csm::CubismPhysics *physics = nullptr;
 	Csm::CubismPose *pose = nullptr;
 
+	bool eye_blink_enabled = true;
+
 	Csm::CubismModelUserData *model_user_data = nullptr;
 
 	void _load_model(const uint8_t *p_buffer, int64_t p_size);
@@ -97,6 +101,8 @@ public:
 	CanvasInfo get_model_canvas_info() const;
 
 	void set_dragging(float p_x, float p_y);
+
+	void apply_model_settings(const Live2DModelSettings &p_settings);
 
 	void update_model_parameters(float p_delta_time, bool p_motion_updated);
 

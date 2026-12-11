@@ -12,6 +12,7 @@
 #include <godot_cpp/classes/resource_uid.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
+#include <godot_cpp/variant/callable_method_pointer.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "core/config/engine.h"
@@ -20,6 +21,7 @@ using namespace godot;
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
 #include "core/io/resource_uid.h"
+#include "core/object/callable_method_pointer.h"
 #include "scene/animation/animation_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
@@ -206,6 +208,9 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_model_entry", "model_entry"), &Live2DModelInstance::set_model_entry);
 	ClassDB::bind_method(D_METHOD("get_model_entry"), &Live2DModelInstance::get_model_entry);
 
+	ClassDB::bind_method(D_METHOD("set_model_settings", "model_settings"), &Live2DModelInstance::set_model_settings);
+	ClassDB::bind_method(D_METHOD("get_model_settings"), &Live2DModelInstance::get_model_settings);
+
 	ClassDB::bind_method(D_METHOD("get_moc_file"), &Live2DModelInstance::get_moc_file);
 	ClassDB::bind_method(D_METHOD("get_textures"), &Live2DModelInstance::get_textures);
 
@@ -216,6 +221,7 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_drag_position"), &Live2DModelInstance::get_drag_position);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE, "*.model3.json"), "set_model_entry", "get_model_entry");
+	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "model_settings", PROPERTY_HINT_RESOURCE_TYPE, "Live2DModelSettings"), "set_model_settings", "get_model_settings");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "mask_size", PROPERTY_HINT_NONE, "suffix:px"), "set_mask_size", "get_mask_size");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "drag_position", PROPERTY_HINT_RANGE, "-1,1,0.01"), "set_drag_position", "get_drag_position");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "moc_file", PROPERTY_HINT_RESOURCE_TYPE, "Live2DMocFile", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "", "get_moc_file");
@@ -573,6 +579,8 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	user_model->setup_model(model_dir, moc_file->get_data());
 	ERR_FAIL_COND(!user_model->is_initialized());
 
+	_apply_model_settings();
+
 	_setup_pose_groups(model_dir);
 
 	if (is_inside_tree() || is_importing) {
@@ -590,6 +598,41 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 String Live2DModelInstance::get_model_entry() const {
 	return model_entry_path;
+}
+
+void Live2DModelInstance::set_model_settings(const Ref<Live2DModelSettings> &p_model_settings) {
+	if (model_settings == p_model_settings) {
+		return;
+	}
+
+	if (model_settings.is_valid()) {
+		model_settings->disconnect("changed", callable_mp(this, &Live2DModelInstance::_apply_model_settings));
+	}
+
+	model_settings = p_model_settings;
+
+	if (model_settings.is_valid()) {
+		model_settings->connect("changed", callable_mp(this, &Live2DModelInstance::_apply_model_settings));
+	}
+
+	_apply_model_settings();
+}
+
+Ref<Live2DModelSettings> Live2DModelInstance::get_model_settings() const {
+	return model_settings;
+}
+
+void Live2DModelInstance::_apply_model_settings() {
+	if (!user_model || !user_model->is_initialized()) {
+		return;
+	}
+
+	Ref<Live2DModelSettings> settings = model_settings;
+	if (settings.is_null()) {
+		// Official effect defaults.
+		settings.instantiate();
+	}
+	user_model->apply_model_settings(*settings.ptr());
 }
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
