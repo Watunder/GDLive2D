@@ -629,7 +629,6 @@ void Live2DModelInstance::_apply_model_settings() {
 
 	Ref<Live2DModelSettings> settings = model_settings;
 	if (settings.is_null()) {
-		// Official effect defaults.
 		settings.instantiate();
 	}
 	user_model->apply_model_settings(*settings.ptr());

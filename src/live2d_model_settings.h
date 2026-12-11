@@ -12,7 +12,7 @@ using namespace godot;
 #endif
 
 // Generates a same-value-guarded setter/getter pair for a field.
-#define LIVE2D_MODEL_SETTING(p_type, p_name) \
+#define ADD_SETTING(p_type, p_name) \
 	void set_##p_name(p_type p_value) { \
 		if (p_value == p_name) { \
 			return; \
@@ -24,8 +24,6 @@ using namespace godot;
 		return p_name; \
 	}
 
-// User-facing configuration for the per-frame model effects (eye blink,
-// look and breath). Field defaults match the official Cubism sample values.
 class Live2DModelSettings : public Resource {
 	GDCLASS(Live2DModelSettings, Resource);
 
@@ -62,30 +60,30 @@ protected:
 	static void _bind_methods();
 
 public:
-	LIVE2D_MODEL_SETTING(bool, eye_blink_enabled)
-	LIVE2D_MODEL_SETTING(float, eye_blink_interval)
-	LIVE2D_MODEL_SETTING(float, eye_blink_closing)
-	LIVE2D_MODEL_SETTING(float, eye_blink_closed)
-	LIVE2D_MODEL_SETTING(float, eye_blink_opening)
+	ADD_SETTING(bool, eye_blink_enabled)
+	ADD_SETTING(float, eye_blink_interval)
+	ADD_SETTING(float, eye_blink_closing)
+	ADD_SETTING(float, eye_blink_closed)
+	ADD_SETTING(float, eye_blink_opening)
 
-	LIVE2D_MODEL_SETTING(bool, look_enabled)
-	LIVE2D_MODEL_SETTING(Vector3, look_angle)
-	LIVE2D_MODEL_SETTING(float, look_body_angle_x)
-	LIVE2D_MODEL_SETTING(Vector2, look_eye_ball)
+	ADD_SETTING(bool, look_enabled)
+	ADD_SETTING(Vector3, look_angle)
+	ADD_SETTING(float, look_body_angle_x)
+	ADD_SETTING(Vector2, look_eye_ball)
 
-	LIVE2D_MODEL_SETTING(bool, breath_enabled)
-	LIVE2D_MODEL_SETTING(Vector3, breath_angle_offset)
-	LIVE2D_MODEL_SETTING(Vector3, breath_angle_peak)
-	LIVE2D_MODEL_SETTING(Vector3, breath_angle_cycle)
-	LIVE2D_MODEL_SETTING(Vector3, breath_angle_weight)
-	LIVE2D_MODEL_SETTING(float, breath_body_angle_x_offset)
-	LIVE2D_MODEL_SETTING(float, breath_body_angle_x_peak)
-	LIVE2D_MODEL_SETTING(float, breath_body_angle_x_cycle)
-	LIVE2D_MODEL_SETTING(float, breath_body_angle_x_weight)
-	LIVE2D_MODEL_SETTING(float, breath_breath_offset)
-	LIVE2D_MODEL_SETTING(float, breath_breath_peak)
-	LIVE2D_MODEL_SETTING(float, breath_breath_cycle)
-	LIVE2D_MODEL_SETTING(float, breath_breath_weight)
+	ADD_SETTING(bool, breath_enabled)
+	ADD_SETTING(Vector3, breath_angle_offset)
+	ADD_SETTING(Vector3, breath_angle_peak)
+	ADD_SETTING(Vector3, breath_angle_cycle)
+	ADD_SETTING(Vector3, breath_angle_weight)
+	ADD_SETTING(float, breath_body_angle_x_offset)
+	ADD_SETTING(float, breath_body_angle_x_peak)
+	ADD_SETTING(float, breath_body_angle_x_cycle)
+	ADD_SETTING(float, breath_body_angle_x_weight)
+	ADD_SETTING(float, breath_breath_offset)
+	ADD_SETTING(float, breath_breath_peak)
+	ADD_SETTING(float, breath_breath_cycle)
+	ADD_SETTING(float, breath_breath_weight)
 };
 
-#undef LIVE2D_MODEL_SETTING
+#undef ADD_SETTING

@@ -56,46 +56,24 @@ void Live2DUserModel::_load_model(const uint8_t *p_buffer, int64_t p_size) {
 void Live2DUserModel::_load_pose(const uint8_t *p_buffer, int64_t p_size) {
 	pose = Csm::CubismPose::Create(p_buffer, p_size);
 	if (!pose) {
-		CubismLogError("Failed to LoadPose().");
+		CubismLogError("Failed to CubismPose::Create().");
 	}
 }
 
 void Live2DUserModel::_load_physics(const uint8_t *p_buffer, int64_t p_size) {
 	physics = Csm::CubismPhysics::Create(p_buffer, p_size);
 	if (!physics) {
-		CubismLogError("Failed to LoadPhysics().");
+		CubismLogError("Failed to CubismPhysics::Create().");
 	}
 }
 
 void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 	if (!p_buffer) {
-		CubismLogError("Failed to LoadUserData().");
+		CubismLogError("Failed to CubismModelUserData::Create().");
 		return;
 	}
 
 	model_user_data = Csm::CubismModelUserData::Create(p_buffer, p_size);
-}
-
-void Live2DUserModel::_setup_effects() {
-	ERR_FAIL_COND(!model);
-	ERR_FAIL_COND(!setting_json);
-
-	if (setting_json->GetEyeBlinkParameterCount() > 0) {
-		eye_blink = Csm::CubismEyeBlink::Create(setting_json);
-		if (!eye_blink) {
-			CubismLogError("Failed to Create EyeBlink().");
-		}
-	}
-
-	look = Csm::CubismLook::Create();
-	if (!look) {
-		CubismLogError("Failed to Create Look().");
-	}
-
-	breath = Csm::CubismBreath::Create();
-	if (!breath) {
-		CubismLogError("Failed to Create Breath().");
-	}
 }
 
 void Live2DUserModel::apply_model_settings(const Live2DModelSettings &p_settings) {
@@ -175,7 +153,6 @@ Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
 void Live2DUserModel::release_model() {
 	initialized = false;
 
-	// Released in reverse of the per-frame parameter update order.
 	if (pose) {
 		Csm::CubismPose::Delete(pose);
 		pose = nullptr;
@@ -243,12 +220,21 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 
 	ERR_FAIL_COND(!setting_json);
 	{
-		const String pose_file = String::utf8(setting_json->GetPoseFileName());
-		if (!pose_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
-			if (!json_buffer.is_empty()) {
-				_load_pose(json_buffer.ptr(), json_buffer.size());
+		if (setting_json->GetEyeBlinkParameterCount() > 0) {
+			eye_blink = Csm::CubismEyeBlink::Create(setting_json);
+			if (!eye_blink) {
+				CubismLogError("Failed to CubismEyeBlink::Create().");
 			}
+		}
+
+		look = Csm::CubismLook::Create();
+		if (!look) {
+			CubismLogError("Failed to CubismLook::Create().");
+		}
+
+		breath = Csm::CubismBreath::Create();
+		if (!breath) {
+			CubismLogError("Failed to CubismBreath::Create().");
 		}
 	}
 	{
@@ -260,7 +246,15 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 			}
 		}
 	}
-	_setup_effects();
+	{
+		const String pose_file = String::utf8(setting_json->GetPoseFileName());
+		if (!pose_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
+			if (!json_buffer.is_empty()) {
+				_load_pose(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
 	{
 		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
 		if (!user_data_file.is_empty()) {

@@ -63,14 +63,12 @@ private:
 
 	Csm::CubismTargetPoint *drag_manager = nullptr;
 
-	// Declared in the order they modify the model parameters each frame.
 	Csm::CubismEyeBlink *eye_blink = nullptr;
 	Csm::CubismLook *look = nullptr;
 	Csm::CubismBreath *breath = nullptr;
 	Csm::CubismPhysics *physics = nullptr;
 	Csm::CubismPose *pose = nullptr;
 
-	// Effect toggles applied from Live2DModelSettings.
 	bool eye_blink_enabled = true;
 	bool look_enabled = true;
 	bool breath_enabled = true;
@@ -81,8 +79,6 @@ private:
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
 	void _load_physics(const uint8_t *p_buffer, int64_t p_size);
 	void _load_user_data(const uint8_t *p_buffer, int64_t p_size);
-
-	void _setup_effects();
 
 public:
 	Live2DUserModel();
