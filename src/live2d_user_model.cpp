@@ -2,12 +2,12 @@
 
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/file_access.hpp>
-#include <godot_cpp/classes/rendering_server.hpp>
 using namespace godot;
 #elif defined(GODOT_MODULE)
 #include "core/io/file_access.h"
-#include "servers/rendering_server.h"
 #endif
+
+#include "live2d_model_settings.h"
 
 #include <CubismDefaultParameterId.hpp>
 #include <CubismModelSettingJson.hpp>
@@ -26,28 +26,12 @@ Live2DUserModel::Live2DUserModel() {
 
 Live2DUserModel::~Live2DUserModel() {
 	delete_renderer();
+	release_model();
 
 	if (setting_json) {
 		CSM_DELETE(setting_json);
 		setting_json = nullptr;
 	}
-
-	release_configs();
-
-	if (moc) {
-		moc->DeleteModel(model);
-	}
-	Csm::CubismMoc::Delete(moc);
-	moc = nullptr;
-	model = nullptr;
-
-	CSM_DELETE(model_matrix);
-	model_matrix = nullptr;
-
-	Csm::CubismEyeBlink::Delete(eye_blink);
-	eye_blink = nullptr;
-	Csm::CubismBreath::Delete(breath);
-	breath = nullptr;
 
 	CSM_DELETE(drag_manager);
 	drag_manager = nullptr;
@@ -56,49 +40,306 @@ Live2DUserModel::~Live2DUserModel() {
 void Live2DUserModel::_load_model(const uint8_t *p_buffer, int64_t p_size) {
 	moc = Csm::CubismMoc::Create(p_buffer, p_size, true);
 
-	if (moc == nullptr) {
+	if (!moc) {
 		CubismLogError("Failed to CubismMoc::Create().");
 		return;
 	}
 
 	model = moc->CreateModel();
 
-	if (model == nullptr) {
+	if (!model) {
 		CubismLogError("Failed to CreateModel().");
 		return;
 	}
-
-	model->SaveParameters();
-
-	if (model_matrix) {
-		CSM_DELETE(model_matrix);
-		model_matrix = nullptr;
-	}
-
-	model_matrix = CSM_NEW Csm::CubismModelMatrix(model->GetCanvasWidth(), model->GetCanvasHeight());
 }
 
 void Live2DUserModel::_load_pose(const uint8_t *p_buffer, int64_t p_size) {
 	pose = Csm::CubismPose::Create(p_buffer, p_size);
 	if (!pose) {
-		CubismLogError("Failed to LoadPose().");
+		CubismLogError("Failed to CubismPose::Create().");
 	}
 }
 
 void Live2DUserModel::_load_physics(const uint8_t *p_buffer, int64_t p_size) {
 	physics = Csm::CubismPhysics::Create(p_buffer, p_size);
 	if (!physics) {
-		CubismLogError("Failed to LoadPhysics().");
+		CubismLogError("Failed to CubismPhysics::Create().");
 	}
 }
 
 void Live2DUserModel::_load_user_data(const uint8_t *p_buffer, int64_t p_size) {
 	if (!p_buffer) {
-		CubismLogError("Failed to LoadUserData().");
+		CubismLogError("Failed to CubismModelUserData::Create().");
 		return;
 	}
 
 	model_user_data = Csm::CubismModelUserData::Create(p_buffer, p_size);
+}
+
+void Live2DUserModel::apply_model_settings(const Live2DModelSettings &p_settings) {
+	ERR_FAIL_COND(!model);
+
+	eye_blink_enabled = p_settings.get_eye_blink_enabled();
+	look_enabled = p_settings.get_look_enabled();
+	breath_enabled = p_settings.get_breath_enabled();
+	if (eye_blink) {
+		eye_blink->SetBlinkingInterval(p_settings.get_eye_blink_interval());
+		eye_blink->SetBlinkingSettings(p_settings.get_eye_blink_closing(), p_settings.get_eye_blink_closed(), p_settings.get_eye_blink_opening());
+	}
+
+	if (look) {
+		Csm::csmVector<Csm::CubismLook::LookParameterData> look_parameters;
+		auto add_look_parameter = [this, &look_parameters](const Csm::CubismId *p_id, float p_factor_x, float p_factor_y, float p_factor_xy) {
+			if (p_id && model->GetParameterIndex(p_id) != -1) {
+				look_parameters.PushBack(Csm::CubismLook::LookParameterData(p_id, p_factor_x, p_factor_y, p_factor_xy));
+			}
+		};
+		const Vector3 angle_factor = p_settings.get_look_angle();
+		const Vector2 eye_ball_factor = p_settings.get_look_eye_ball();
+		add_look_parameter(id_param_angle_x, angle_factor.x, 0.0f, 0.0f);
+		add_look_parameter(id_param_angle_y, 0.0f, angle_factor.y, 0.0f);
+		add_look_parameter(id_param_angle_z, 0.0f, 0.0f, angle_factor.z);
+		add_look_parameter(id_param_body_angle_x, p_settings.get_look_body_angle_x(), 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_x, eye_ball_factor.x, 0.0f, 0.0f);
+		add_look_parameter(id_param_eye_ball_y, 0.0f, eye_ball_factor.y, 0.0f);
+		look->SetParameters(look_parameters);
+	}
+
+	if (breath) {
+		Csm::csmVector<Csm::CubismBreath::BreathParameterData> breath_parameters;
+		auto add_parameter = [this, &breath_parameters](const Csm::CubismId *p_id, float p_offset, float p_peak, float p_cycle, float p_weight) {
+			if (p_id && model->GetParameterIndex(p_id) != -1) {
+				breath_parameters.PushBack(Csm::CubismBreath::BreathParameterData(p_id, p_offset, p_peak, p_cycle, p_weight));
+			}
+		};
+		const Vector3 angle_offset = p_settings.get_breath_angle_offset();
+		const Vector3 angle_peak = p_settings.get_breath_angle_peak();
+		const Vector3 angle_cycle = p_settings.get_breath_angle_cycle();
+		const Vector3 angle_weight = p_settings.get_breath_angle_weight();
+		add_parameter(id_param_angle_x, angle_offset.x, angle_peak.x, angle_cycle.x, angle_weight.x);
+		add_parameter(id_param_angle_y, angle_offset.y, angle_peak.y, angle_cycle.y, angle_weight.y);
+		add_parameter(id_param_angle_z, angle_offset.z, angle_peak.z, angle_cycle.z, angle_weight.z);
+		add_parameter(id_param_body_angle_x, p_settings.get_breath_body_angle_x_offset(), p_settings.get_breath_body_angle_x_peak(), p_settings.get_breath_body_angle_x_cycle(), p_settings.get_breath_body_angle_x_weight());
+		add_parameter(Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamBreath), p_settings.get_breath_breath_offset(), p_settings.get_breath_breath_peak(), p_settings.get_breath_breath_cycle(), p_settings.get_breath_breath_weight());
+		breath->SetParameters(breath_parameters);
+	}
+}
+
+void Live2DUserModel::load_setting_json(const String &p_json_path) {
+	const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_json_path);
+	if (json_buffer.is_empty()) {
+		return;
+	}
+
+	if (setting_json) {
+		CSM_DELETE(setting_json);
+		setting_json = nullptr;
+	}
+
+	setting_json = CSM_NEW Csm::CubismModelSettingJson(json_buffer.ptr(), json_buffer.size());
+
+	if (setting_json->GetHitAreasCount() > 0) {
+		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");
+	}
+	if (setting_json->GetLipSyncParameterCount() > 0) {
+		WARN_PRINT_ONCE("[GDLive2D] The LipSync feature is not implemented.");
+	}
+}
+
+Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
+	return setting_json;
+}
+
+void Live2DUserModel::release_model() {
+	initialized = false;
+
+	if (pose) {
+		Csm::CubismPose::Delete(pose);
+		pose = nullptr;
+	}
+	if (physics) {
+		Csm::CubismPhysics::Delete(physics);
+		physics = nullptr;
+	}
+	if (breath) {
+		Csm::CubismBreath::Delete(breath);
+		breath = nullptr;
+	}
+	if (look) {
+		Csm::CubismLook::Delete(look);
+		look = nullptr;
+	}
+	if (eye_blink) {
+		Csm::CubismEyeBlink::Delete(eye_blink);
+		eye_blink = nullptr;
+	}
+
+	if (model_user_data) {
+		Csm::CubismModelUserData::Delete(model_user_data);
+		model_user_data = nullptr;
+	}
+
+	if (model_matrix) {
+		CSM_DELETE(model_matrix);
+		model_matrix = nullptr;
+	}
+
+	if (moc) {
+		if (model) {
+			moc->DeleteModel(model);
+			model = nullptr;
+		}
+
+		Csm::CubismMoc::Delete(moc);
+		moc = nullptr;
+	}
+}
+
+void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArray &p_moc_data) {
+	delete_renderer();
+	release_model();
+
+	_load_model(p_moc_data.ptr(), p_moc_data.size());
+	ERR_FAIL_COND(!model);
+
+	Live2D::Cubism::Core::csmVector2 tmp_size_in_pixels{ 0.0f, 0.0f };
+	Live2D::Cubism::Core::csmVector2 tmp_origin_in_pixels{ 0.0f, 0.0f };
+	Csm::csmFloat32 tmp_pixels_per_unit = 1.0f;
+
+	Live2D::Cubism::Core::csmReadCanvasInfo(model->GetModel(), &tmp_size_in_pixels, &tmp_origin_in_pixels, &tmp_pixels_per_unit);
+
+	canvas_info.size_in_pixels = Vector2(tmp_size_in_pixels.X, tmp_size_in_pixels.Y);
+	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
+	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
+
+	model_matrix = CSM_NEW Csm::CubismModelMatrix(canvas_info.width(), canvas_info.height());
+	ERR_FAIL_COND(!model_matrix);
+
+	using_masking = model->IsUsingMasking();
+	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
+
+	ERR_FAIL_COND(!setting_json);
+	{
+		if (setting_json->GetEyeBlinkParameterCount() > 0) {
+			eye_blink = Csm::CubismEyeBlink::Create(setting_json);
+			if (!eye_blink) {
+				CubismLogError("Failed to CubismEyeBlink::Create().");
+			}
+		}
+
+		look = Csm::CubismLook::Create();
+		if (!look) {
+			CubismLogError("Failed to CubismLook::Create().");
+		}
+
+		breath = Csm::CubismBreath::Create();
+		if (!breath) {
+			CubismLogError("Failed to CubismBreath::Create().");
+		}
+	}
+	{
+		const String physics_file = String::utf8(setting_json->GetPhysicsFileName());
+		if (!physics_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(physics_file));
+			if (!json_buffer.is_empty()) {
+				_load_physics(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+	{
+		const String pose_file = String::utf8(setting_json->GetPoseFileName());
+		if (!pose_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
+			if (!json_buffer.is_empty()) {
+				_load_pose(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+	{
+		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
+		if (!user_data_file.is_empty()) {
+			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(user_data_file));
+			if (!json_buffer.is_empty()) {
+				_load_user_data(json_buffer.ptr(), json_buffer.size());
+			}
+		}
+	}
+
+	Csm::csmMap<Csm::csmString, Csm::csmFloat32> layout;
+	setting_json->GetLayoutMap(layout);
+	model_matrix->SetupFromLayout(layout);
+
+	initialized = true;
+}
+
+bool Live2DUserModel::is_using_masking() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking;
+}
+
+bool Live2DUserModel::is_using_masking_for_offscreen() const {
+	ERR_FAIL_COND_V(!model, false);
+	return using_masking_for_offscreen;
+}
+
+bool Live2DUserModel::is_blend_mode_enabled() const {
+	ERR_FAIL_COND_V(!model, false);
+	return model->IsBlendModeEnabled();
+}
+
+int32_t Live2DUserModel::get_model_offscreen_count() const {
+	ERR_FAIL_COND_V(!model, -1);
+	return model->GetOffscreenCount();
+}
+
+Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
+	return canvas_info;
+}
+
+void Live2DUserModel::set_dragging(float p_x, float p_y) {
+	if (!drag_manager) {
+		return;
+	}
+
+	drag_manager->Set(CLAMP(p_x, -1.0f, 1.0f), CLAMP(p_y, -1.0f, 1.0f));
+}
+
+void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_updated) {
+	ERR_FAIL_COND(!model);
+
+	// Snapshot the user parameter input before applying effects.
+	model->SaveParameters();
+
+	const Csm::csmFloat32 dt = p_delta_time;
+
+	// Official update order: eye blink, look, breath, physics, pose.
+	if (eye_blink != nullptr && eye_blink_enabled && !p_motion_updated) {
+		eye_blink->UpdateParameters(model, dt);
+	}
+	if (look != nullptr) {
+		// Keep the drag smoothing current so re-enabling look does not snap.
+		drag_manager->Update(dt);
+		if (look_enabled) {
+			look->UpdateParameters(model, drag_manager->GetX(), drag_manager->GetY());
+		}
+	}
+	if (breath != nullptr && breath_enabled) {
+		breath->UpdateParameters(model, dt);
+	}
+	if (physics != nullptr) {
+		physics->Evaluate(model, dt);
+	}
+	if (pose != nullptr) {
+		pose->UpdateParameters(model, dt);
+	}
+}
+
+void Live2DUserModel::update_model_state() {
+	ERR_FAIL_COND(!model);
+	model->Update();
+
+	// Restore the parameter input so effects never accumulate across frames.
+	model->LoadParameters();
 }
 
 void Live2DUserModel::delete_renderer() {
@@ -120,177 +361,6 @@ void Live2DUserModel::create_renderer(const Live2DRenderContext &p_context) {
 void Live2DUserModel::update_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(!renderer);
 	renderer->update_mask_size(p_size);
-}
-
-bool Live2DUserModel::is_using_masking() const {
-	ERR_FAIL_COND_V(!model, false);
-	return using_masking;
-}
-
-bool Live2DUserModel::is_using_masking_for_offscreen() const {
-	ERR_FAIL_COND_V(!model, false);
-	return using_masking_for_offscreen;
-}
-
-bool Live2DUserModel::is_blend_mode_enabled() const {
-	ERR_FAIL_COND_V(!model, false);
-	return model->IsBlendModeEnabled();
-}
-
-Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
-	return setting_json;
-}
-
-void Live2DUserModel::load_setting_json(const String &p_json_path) {
-	const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_json_path);
-	if (json_buffer.is_empty()) {
-		return;
-	}
-
-	if (setting_json) {
-		CSM_DELETE(setting_json);
-		setting_json = nullptr;
-	}
-
-	setting_json = CSM_NEW Csm::CubismModelSettingJson(json_buffer.ptr(), json_buffer.size());
-
-	if (setting_json->GetHitAreasCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");
-	}
-	if (setting_json->GetEyeBlinkParameterCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The EyeBlink feature is not implemented.");
-	}
-	if (setting_json->GetLipSyncParameterCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The LipSync feature is not implemented.");
-	}
-}
-
-void Live2DUserModel::load_model_from_moc3(const PackedByteArray &p_moc_data) {
-	if (moc) {
-		moc->DeleteModel(model);
-		Csm::CubismMoc::Delete(moc);
-		moc = nullptr;
-		model = nullptr;
-	}
-
-	if (model_matrix) {
-		CSM_DELETE(model_matrix);
-		model_matrix = nullptr;
-	}
-
-	_load_model(p_moc_data.ptr(), p_moc_data.size());
-	ERR_FAIL_COND(!model);
-
-	Live2D::Cubism::Core::csmVector2 tmp_size_in_pixels{ 0.0f, 0.0f };
-	Live2D::Cubism::Core::csmVector2 tmp_origin_in_pixels{ 0.0f, 0.0f };
-	Csm::csmFloat32 tmp_pixels_per_unit = 0.0f;
-
-	Live2D::Cubism::Core::csmReadCanvasInfo(model->GetModel(), &tmp_size_in_pixels, &tmp_origin_in_pixels, &tmp_pixels_per_unit);
-
-	canvas_info.size_in_pixels = Vector2(tmp_size_in_pixels.X, tmp_size_in_pixels.Y);
-	canvas_info.origin_in_pixels = Vector2(tmp_origin_in_pixels.X, tmp_origin_in_pixels.Y);
-	canvas_info.pixels_per_unit = tmp_pixels_per_unit;
-
-	using_masking = model->IsUsingMasking();
-	using_masking_for_offscreen = model->IsUsingMaskingForOffscreen();
-}
-
-Live2DUserModel::CanvasInfo Live2DUserModel::get_model_canvas_info() const {
-	return canvas_info;
-}
-
-void Live2DUserModel::setup_configs(const String &p_base_dir) {
-	ERR_FAIL_COND(!setting_json);
-	ERR_FAIL_COND(!model);
-	ERR_FAIL_COND(!model_matrix);
-
-	updating = true;
-	initialized = false;
-
-	release_configs();
-
-	{
-		const String pose_file = String::utf8(setting_json->GetPoseFileName());
-		if (!pose_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(pose_file));
-			if (!json_buffer.is_empty()) {
-				_load_pose(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	{
-		const String physics_file = String::utf8(setting_json->GetPhysicsFileName());
-		if (!physics_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(physics_file));
-			if (!json_buffer.is_empty()) {
-				_load_physics(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	{
-		const String user_data_file = String::utf8(setting_json->GetUserDataFile());
-		if (!user_data_file.is_empty()) {
-			const PackedByteArray json_buffer = FileAccess::get_file_as_bytes(p_base_dir.path_join(user_data_file));
-			if (!json_buffer.is_empty()) {
-				_load_user_data(json_buffer.ptr(), json_buffer.size());
-			}
-		}
-	}
-
-	Csm::csmMap<Csm::csmString, Csm::csmFloat32> layout;
-	setting_json->GetLayoutMap(layout);
-	model_matrix->SetupFromLayout(layout);
-
-	updating = false;
-	initialized = true;
-}
-
-void Live2DUserModel::release_configs() {
-	if (pose) {
-		Csm::CubismPose::Delete(pose);
-		pose = nullptr;
-	}
-	if (physics) {
-		Csm::CubismPhysics::Delete(physics);
-		physics = nullptr;
-	}
-	if (model_user_data) {
-		Csm::CubismModelUserData::Delete(model_user_data);
-		model_user_data = nullptr;
-	}
-}
-
-void Live2DUserModel::update(float p_delta_time) {
-	ERR_FAIL_COND(!model);
-
-	const Csm::csmFloat32 dt = p_delta_time;
-
-	// Dragging has no effect
-	drag_manager->Update(dt);
-
-	drag_x = drag_manager->GetX();
-	drag_y = drag_manager->GetY();
-
-	model->AddParameterValue(id_param_angle_x, drag_x * 30.0f);
-	model->AddParameterValue(id_param_angle_y, drag_y * 30.0f);
-	model->AddParameterValue(id_param_angle_z, drag_x * drag_y * -30.0f);
-	model->AddParameterValue(id_param_body_angle_x, drag_x * 10.0f);
-	model->AddParameterValue(id_param_eye_ball_x, drag_x);
-	model->AddParameterValue(id_param_eye_ball_y, drag_y);
-
-	if (breath != nullptr) {
-		breath->UpdateParameters(model, dt);
-	}
-	if (physics != nullptr) {
-		physics->Evaluate(model, dt);
-	}
-	if (pose != nullptr) {
-		pose->UpdateParameters(model, dt);
-	}
-
-	model->Update();
 }
 
 void Live2DUserModel::set_mvp_matrix(Csm::CubismMatrix44 &p_matrix) {
