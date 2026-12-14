@@ -21,8 +21,8 @@ def link_cubism_core_library(env, core_dir):
             env["MSVC_VERSION"].replace(".", ""),
             "Live2DCubismCore_{}.lib".format(rt),
         )
-    elif env["platform"] == "linux":
-        lib = _get_library(core_dir, "linux", env["arch"], "libLive2DCubismCore.a")
+    elif env["platform"] in ("linux", "macos"):
+        lib = _get_library(core_dir, env["platform"], env["arch"], "libLive2DCubismCore.a")
     else:
         raise ValueError("The Cubism Core library linking is not implemented for platform: " + env["platform"])
 
