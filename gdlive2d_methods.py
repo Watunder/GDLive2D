@@ -7,6 +7,9 @@ def _get_library(core_dir, *paths):
 
 def link_cubism_core_library(env, core_dir):
     if env["platform"] == "windows":
+        if env.get("use_mingw", False):
+            raise ValueError("The Cubism Core library linking is not supported for MinGW.")
+
         arch = env["arch"]
         if arch == "x86_32":
             arch = "x86"
