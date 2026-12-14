@@ -21,6 +21,7 @@ def link_cubism_core_library(env, core_dir):
             env["MSVC_VERSION"].replace(".", ""),
             "Live2DCubismCore_{}.lib".format(rt),
         )
-        env.Append(LINKFLAGS=[lib])
     else:
         raise ValueError("The Cubism Core library linking is not implemented for platform: " + env["platform"])
+
+    env.Append(LIBS=[env.File(lib)])

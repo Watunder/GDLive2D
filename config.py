@@ -1,8 +1,15 @@
 import glob
 import os
 
+SUPPORTED_PLATFORM_ARCHS = {
+    "windows": {
+        "x86_64",
+        "x86_32",
+    },
+}
 
-def choose_path(paths, prompt="Please select a path"):
+
+def _choose_path(paths, prompt="Please select a path"):
     if not paths:
         print("No paths available.")
         return None
@@ -37,7 +44,7 @@ def can_build(env, platform):
             selected = matches[0]
             print(f"Automatically selected the only Cubism SDK path: {selected}")
         elif len(matches) > 1:
-            selected = choose_path(matches, "Multiple Cubism SDK paths found, please select:")
+            selected = _choose_path(matches, "Multiple Cubism SDK paths found, please select:")
             if selected is None:
                 print("User cancelled.")
             else:
@@ -56,14 +63,19 @@ def can_build(env, platform):
         print(f"Failed to build the live2d {library} without 'cubism_sdk' option.")
         return False
 
-    if platform in ("windows"):
-        if platform == "windows" and env["arch"] not in ("x86_32", "x86_64"):
-            print(f"Failed to build the live2d {library}, only x86_64 and x86_32 are supported on Windows.")
-            return False
-        return True
-    else:
+    archs = SUPPORTED_PLATFORM_ARCHS.get(platform)
+    if archs is None:
         print(f"The live2d {library} is not supported for platform {platform} right now.")
         return False
+
+    if env["arch"] not in archs:
+        print(
+            f"Failed to build the live2d {library}, architecture {env['arch']} "
+            f"is not supported on {platform}; expected {', '.join(sorted(archs))}."
+        )
+        return False
+
+    return True
 
 
 def get_opts(platform=None):
