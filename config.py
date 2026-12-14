@@ -6,6 +6,9 @@ SUPPORTED_PLATFORM_ARCHS = {
         "x86_64",
         "x86_32",
     },
+    "linux": {
+        "x86_64",
+    },
 }
 
 
