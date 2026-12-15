@@ -16,3 +16,16 @@ linux.release.x86_64 = "bin/libgdlive2d.linux.template_release.x86_64.so"
 macos.editor.x86_64 = "bin/libgdlive2d.macos.editor.x86_64.dylib"
 macos.debug.x86_64  = "bin/libgdlive2d.macos.template_debug.x86_64.dylib"
 macos.release.x86_64 = "bin/libgdlive2d.macos.template_release.x86_64.dylib"
+
+macos.editor.arm64 = "bin/libgdlive2d.macos.editor.arm64.dylib"
+macos.debug.arm64  = "bin/libgdlive2d.macos.template_debug.arm64.dylib"
+macos.release.arm64 = "bin/libgdlive2d.macos.template_release.arm64.dylib"
+
+ios.debug  = "bin/libgdlive2d.ios.template_debug.xcframework"
+ios.release = "bin/libgdlive2d.ios.template_release.xcframework"
+
+android.debug.x86_64  = "bin/libgdlive2d.android.template_debug.x86_64.so"
+android.release.x86_64 = "bin/libgdlive2d.android.template_release.x86_64.so"
+
+android.debug.arm64   = "bin/libgdlive2d.android.template_debug.arm64.so"
+android.release.arm64  = "bin/libgdlive2d.android.template_release.arm64.so"

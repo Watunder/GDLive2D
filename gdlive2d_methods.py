@@ -21,6 +21,22 @@ def link_cubism_core_library(env, core_dir):
             env["MSVC_VERSION"].replace(".", ""),
             "Live2DCubismCore_{}.lib".format(rt),
         )
+    elif env["platform"] == "ios":
+        target = "Release" if env["target"] == "template_release" else "Debug"
+        if env["ios_simulator"]:
+            sdk = f"{target}-iphonesimulator-{env['arch']}"
+        else:
+            sdk = f"{target}-iphoneos"
+        lib = _get_library(core_dir, env["platform"], sdk, "libLive2DCubismCore.a")
+    elif env["platform"] == "android":
+        arch = env["arch"]
+        if arch == "x86_32":
+            arch = "x86"
+        elif arch == "arm64":
+            arch = "arm64-v8a"
+        # elif arch == "arm32":
+        #     arch = "armeabi-v7a"
+        lib = _get_library(core_dir, env["platform"], arch, "libLive2DCubismCore.a")
     elif env["platform"] in ("linux", "macos"):
         lib = _get_library(core_dir, env["platform"], env["arch"], "libLive2DCubismCore.a")
     else:

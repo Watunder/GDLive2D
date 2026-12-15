@@ -11,7 +11,22 @@ SUPPORTED_PLATFORM_ARCHS = {
     },
     "macos": {
         "x86_64",
+        "arm64",
     },
+    "ios": {
+        "x86_64",
+        "arm64",
+    },
+    "android": {
+        "x86_64",
+        "x86_32",
+        "arm64",
+    },
+    # "harmonyos": {
+    #     "x86_64",
+    #     "arm64",
+    #     "arm32",
+    # },
 }
 
 
