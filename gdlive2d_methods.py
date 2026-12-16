@@ -37,6 +37,8 @@ def link_cubism_core_library(env, core_dir):
         # elif arch == "arm32":
         #     arch = "armeabi-v7a"
         lib = _get_library(core_dir, env["platform"], arch, "libLive2DCubismCore.a")
+        # Link liblog as the SDK's Android samples do.
+        env.Append(LIBS=["log"])
     elif env["platform"] in ("linux", "macos"):
         lib = _get_library(core_dir, env["platform"], env["arch"], "libLive2DCubismCore.a")
     else:
