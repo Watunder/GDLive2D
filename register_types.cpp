@@ -22,18 +22,6 @@ using namespace godot;
 #include "src/live2d_motion.h"
 #include "src/rendering/live2d_shader_library.h"
 
-#ifdef TOOLS_ENABLED
-#include "src/editor/live2d_editor_plugin.h"
-#include "src/editor/live2d_expression_importer.h"
-#include "src/editor/live2d_model_importer.h"
-#include "src/editor/live2d_motion_importer.h"
-#ifdef GDEXTENSION
-#include <godot_cpp/classes/editor_plugin_registration.hpp>
-#elif defined(GODOT_MODULE)
-#include "editor/plugins/editor_plugin.h"
-#endif
-#endif
-
 #include <CubismFramework.hpp>
 
 static CubismAllocator _cubism_allocator;
@@ -96,28 +84,19 @@ void initialize_live2d_module(ModuleInitializationLevel p_level) {
 		resource_format_loader_live2d_model.instantiate();
 		resource_format_loader_live2d_motion.instantiate();
 		resource_format_loader_live2d_expression.instantiate();
+		// These loaders must precede the built-in JSON loader, which claims any .json path.
 #ifdef GDEXTENSION
-		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_moc_file);
-		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_model);
-		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_motion);
-		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_expression);
+		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_moc_file, true);
+		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_model, true);
+		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_motion, true);
+		ResourceLoader::get_singleton()->add_resource_format_loader(resource_format_loader_live2d_expression, true);
 #elif defined(GODOT_MODULE)
-		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_moc_file);
-		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_model);
-		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_motion);
-		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_expression);
+		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_moc_file, true);
+		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_model, true);
+		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_motion, true);
+		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_expression, true);
 #endif
 	}
-
-#ifdef TOOLS_ENABLED
-	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-		GDREGISTER_CLASS(Live2DEditorPlugin);
-		GDREGISTER_CLASS(Live2DModelImporter);
-		GDREGISTER_CLASS(Live2DMotionImporter);
-		GDREGISTER_CLASS(Live2DExpressionImporter);
-		EditorPlugins::add_by_type<Live2DEditorPlugin>();
-	}
-#endif
 }
 
 void uninitialize_live2d_module(ModuleInitializationLevel p_level) {
@@ -142,14 +121,6 @@ void uninitialize_live2d_module(ModuleInitializationLevel p_level) {
 		resource_format_loader_live2d_motion.unref();
 		resource_format_loader_live2d_expression.unref();
 	}
-
-#ifdef TOOLS_ENABLED
-	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
-#ifdef GDEXTENSION
-		EditorPlugins::remove_by_type<Live2DEditorPlugin>();
-#endif
-	}
-#endif
 }
 
 #ifdef GDEXTENSION
