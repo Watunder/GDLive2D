@@ -18,7 +18,7 @@ xcrun --sdk iphoneos --show-sdk-path >/dev/null || {
 NAME="libgdlive2d"
 TARGET="${1:-template_debug}"
 JOBS="${2:-$(sysctl -n hw.ncpu)}"
-SIM_ARCH="${3:-arm64}"
+SIM_ARCH="${3:-x86_64}"   # Official iOS templates ship an x86_64-only simulator slice.
 
 mkdir -p addons/gdlive2d/bin
 
