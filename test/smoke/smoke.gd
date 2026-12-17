@@ -28,7 +28,7 @@ func _log(message: String) -> void:
 func _path_to_file_url(path: String) -> String:
 	var normalized := path.replace("\\", "/")
 	var prefix := "file://" if normalized.begins_with("/") else "file:///"
-	return (prefix + normalized).replace(" ", "%20")
+	return prefix + normalized.uri_encode().replace("%2F", "/").replace("%3A", ":")
 
 
 func _find_models() -> Array[String]:
