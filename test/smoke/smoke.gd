@@ -75,11 +75,12 @@ func _ready() -> void:
 
 		if DisplayServer.get_name() != "headless":
 			await RenderingServer.frame_post_draw
-			var screenshot_path := "%s/%s.png" % [SCREENSHOTS_DIR, model.name]
-			if get_viewport().get_texture().get_image().save_png(screenshot_path) != OK:
-				_log("[SMOKE][E] failed to save screenshot: %s" % screenshot_path)
+			var img := get_viewport().get_texture().get_image()
+			var path := "%s/%s(%dx%d).png" % [SCREENSHOTS_DIR, model.name, img.get_width(), img.get_height()]
+			if img.save_png(path) != OK:
+				_log("[SMOKE][E] failed to save screenshot: %s" % path)
 			else:
-				var real_path := ProjectSettings.globalize_path(screenshot_path)
+				var real_path := ProjectSettings.globalize_path(path)
 				var file_url := _path_to_file_url(real_path)
 				_log("[SMOKE][V] screenshot saved to [url]%s[/url]" % file_url)
 
