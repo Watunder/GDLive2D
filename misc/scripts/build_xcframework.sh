@@ -2,9 +2,9 @@
 #
 # Build the iOS GDExtension as an xcframework for Godot.
 #
-#   bash misc/scripts/build_xcframework.sh [target] [jobs] [simulator_arch]
+#   Usage: bash misc/scripts/build_xcframework.sh [target] [jobs] [simulator_arch]
 #
-# Requires macOS with a full Xcode installation.
+# Requires: macOS with a full Xcode installation.
 
 set -euo pipefail
 
