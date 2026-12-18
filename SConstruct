@@ -29,8 +29,9 @@ CUBISM_FRAMEWORK_EXCLUDE_FILES = (
 # Make godot-cpp scons happy
 custom_arguments = {}
 for opt in get_opts():
-    if opt in ARGUMENTS:
-        custom_arguments[opt] = ARGUMENTS.pop(opt)
+    key = opt[0]
+    if key in ARGUMENTS:
+        custom_arguments[key] = ARGUMENTS.pop(key)
 
 env = SConscript("lib/godot-cpp/SConstruct").Clone()
 
