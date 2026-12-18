@@ -22,11 +22,6 @@ SUPPORTED_PLATFORM_ARCHS = {
         "x86_32",
         "arm64",
     },
-    # "harmonyos": {
-    #     "x86_64",
-    #     "arm64",
-    #     "arm32",
-    # },
 }
 
 

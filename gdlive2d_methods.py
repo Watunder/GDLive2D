@@ -34,8 +34,6 @@ def link_cubism_core_library(env, core_dir):
             arch = "x86"
         elif arch == "arm64":
             arch = "arm64-v8a"
-        # elif arch == "arm32":
-        #     arch = "armeabi-v7a"
         lib = _get_library(core_dir, env["platform"], arch, "libLive2DCubismCore.a")
         # Link liblog as the SDK's Android samples do.
         env.Append(LIBS=["log"])
