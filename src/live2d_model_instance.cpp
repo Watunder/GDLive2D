@@ -9,7 +9,6 @@
 #include <godot_cpp/classes/packed_scene.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
-#include <godot_cpp/classes/resource_uid.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/texture2d.hpp>
 #include <godot_cpp/variant/callable_method_pointer.hpp>
@@ -20,7 +19,6 @@ using namespace godot;
 #include "core/io/file_access.h"
 #include "core/io/json.h"
 #include "core/io/resource_loader.h"
-#include "core/io/resource_uid.h"
 #include "core/object/callable_method_pointer.h"
 #include "scene/animation/animation_player.h"
 #include "scene/main/scene_tree.h"
@@ -193,6 +191,10 @@ void Live2DModelInstance::_notification(int p_what) {
 
 		case NOTIFICATION_ENTER_TREE: {
 			_sync_mask_viewport_enabled();
+
+			if (!animation_player && !model_entry_path.is_empty() && !_find_animation_player()) {
+				_update_animation_player(model_entry_path.get_base_dir());
+			}
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -220,7 +222,7 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_drag_position", "position"), &Live2DModelInstance::set_drag_position);
 	ClassDB::bind_method(D_METHOD("get_drag_position"), &Live2DModelInstance::get_drag_position);
 
-	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE, "*.model3.json"), "set_model_entry", "get_model_entry");
+	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE_PATH, "*.model3.json"), "set_model_entry", "get_model_entry");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "model_settings", PROPERTY_HINT_RESOURCE_TYPE, "Live2DModelSettings"), "set_model_settings", "get_model_settings");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "mask_size", PROPERTY_HINT_NONE, "suffix:px"), "set_mask_size", "get_mask_size");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "drag_position", PROPERTY_HINT_RANGE, "-1,1,0.01"), "set_drag_position", "get_drag_position");
@@ -280,15 +282,21 @@ void Live2DModelInstance::_setup_textures(const String &p_model_dir) {
 	}
 }
 
+AnimationPlayer *Live2DModelInstance::_find_animation_player() const {
+	const int32_t child_count = get_child_count();
+	for (int32_t i = 0; i < child_count; ++i) {
+		AnimationPlayer *player = Object::cast_to<AnimationPlayer>(get_child(i));
+		if (player) {
+			return player;
+		}
+	}
+	return nullptr;
+}
+
 void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	ERR_FAIL_COND(!user_model);
 
-	for (int32_t i = get_child_count() - 1; i >= 0; --i) {
-		Node *child = get_child(i);
-		if (Object::cast_to<AnimationPlayer>(child)) {
-			animation_player = Object::cast_to<AnimationPlayer>(child);
-		}
-	}
+	animation_player = _find_animation_player();
 	if (!animation_player) {
 		animation_player = memnew(AnimationPlayer);
 		animation_player->set_name("AnimationPlayer");
@@ -365,6 +373,7 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	animation_player->add_animation_library(StringName(), library);
 	bool was_active = animation_player->is_active();
 	animation_player->set_active(was_active);
+	// HACK: Clear the stale autoplay name of the replaced library; setting it while the player is in the scene warns but still applies.
 	animation_player->set_autoplay(String());
 }
 
@@ -554,21 +563,17 @@ bool Live2DModelInstance::_edit_use_rect() const {
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!user_model);
 
-	String path = p_model_entry_path;
-	if (path.begins_with("uid://")) {
-		path = ResourceUID::get_singleton()->get_id_path(ResourceUID::get_singleton()->text_to_id(path));
-	}
-	if (path == model_entry_path) {
+	if (p_model_entry_path == model_entry_path) {
 		return;
 	}
-	ERR_FAIL_COND(!path.ends_with(".model3.json"));
+	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
 
-	user_model->load_setting_json(path);
+	user_model->load_setting_json(p_model_entry_path);
 
 	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
 	ERR_FAIL_COND(!setting);
 
-	const String model_dir = path.get_base_dir();
+	const String model_dir = p_model_entry_path.get_base_dir();
 
 	_setup_moc_file(model_dir);
 	ERR_FAIL_COND(!moc_file.is_valid());
@@ -583,7 +588,8 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 	_setup_pose_groups(model_dir);
 
-	if (is_inside_tree() || is_importing) {
+	// The packed scene should already add the animation player and its library.
+	if (is_inside_tree()) {
 		_update_animation_player(model_dir);
 	}
 
@@ -593,7 +599,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 
 	set_process(true);
 
-	model_entry_path = path;
+	model_entry_path = p_model_entry_path;
 }
 
 String Live2DModelInstance::get_model_entry() const {
@@ -786,9 +792,7 @@ void Live2DModelInstance::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
-Live2DModelInstance::Live2DModelInstance(bool p_is_importing) {
-	is_importing = p_is_importing;
-
+Live2DModelInstance::Live2DModelInstance() {
 	user_model = memnew(Live2DUserModel);
 }
 
@@ -799,11 +803,19 @@ Live2DModelInstance::~Live2DModelInstance() {
 }
 
 Ref<PackedScene> Live2DModelInstance::create_packed_scene(const String &p_model_entry_path) {
-	Live2DModelInstance *instance = memnew(Live2DModelInstance(true));
+	Live2DModelInstance *instance = memnew(Live2DModelInstance);
 	instance->set_name(p_model_entry_path.get_base_dir().get_file());
-	instance->set_model_entry(p_model_entry_path);
 
-	// Refuse to pack hollow scenes
+	// Pack the animation player and its library.
+	if (p_model_entry_path.ends_with(".model3.json")) {
+		instance->user_model->load_setting_json(p_model_entry_path);
+		if (instance->user_model->get_setting_json()) {
+			instance->_update_animation_player(p_model_entry_path.get_base_dir());
+			instance->model_entry_path = p_model_entry_path;
+		}
+	}
+
+	// Refuse to pack hollow scenes.
 	if (instance->get_model_entry().is_empty()) {
 		memdelete(instance);
 		ERR_PRINT(String("[GDLive2D] Failed to pack scene for: ") + p_model_entry_path);
