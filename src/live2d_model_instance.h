@@ -46,8 +46,6 @@ private:
 	Ref<Live2DMocFile> moc_file;
 	Vector<Ref<Texture2D>> textures;
 
-	bool is_importing = false;
-
 	PackedStringArray parameter_ids;
 	PackedStringArray part_ids;
 	Vector<PackedStringArray> pose_groups;
@@ -56,6 +54,7 @@ private:
 	void _setup_textures(const String &p_model_dir);
 	void _setup_pose_groups(const String &p_model_dir);
 
+	AnimationPlayer *_find_animation_player() const;
 	void _update_animation_player(const String &p_model_dir);
 	void _update_model_properties();
 
@@ -110,7 +109,7 @@ public:
 
 	static Ref<PackedScene> create_packed_scene(const String &p_model_entry_path);
 
-	Live2DModelInstance(bool p_is_importing = false);
+	Live2DModelInstance();
 	~Live2DModelInstance();
 };
 
