@@ -138,10 +138,6 @@ void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	}
 
 	setting_json = CSM_NEW Csm::CubismModelSettingJson(json_buffer.ptr(), json_buffer.size());
-
-	if (setting_json->GetHitAreasCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");
-	}
 }
 
 Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
@@ -320,6 +316,22 @@ void Live2DUserModel::set_dragging(float p_x, float p_y) {
 	}
 
 	drag_manager->Set(CLAMP(p_x, -1.0f, 1.0f), CLAMP(p_y, -1.0f, 1.0f));
+}
+
+bool Live2DUserModel::hit_test(const String &p_hit_area_name, const Vector2 &p_local_position) const {
+	ERR_FAIL_COND_V(!model, false);
+	ERR_FAIL_COND_V(!renderer, false);
+
+	const Csm::csmInt32 count = setting_json->GetHitAreasCount();
+	for (Csm::csmInt32 i = 0; i < count; i++) {
+		if (setting_json->GetHitAreaName(i) == p_hit_area_name) {
+			const int32_t drawable_index = model->GetDrawableIndex(setting_json->GetHitAreaId(i));
+			const Rect2 local_rect = renderer->get_drawable_local_rect(drawable_index);
+			return local_rect.has_area() && local_rect.has_point(p_local_position);
+		}
+	}
+
+	return false;
 }
 
 void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_updated) {

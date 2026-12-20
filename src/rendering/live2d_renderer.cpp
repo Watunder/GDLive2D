@@ -1080,3 +1080,20 @@ Rect2 Live2DRenderer::get_local_rect() const {
 	}
 	return local_rect_accumulator.rect();
 }
+
+Rect2 Live2DRenderer::get_drawable_local_rect(int32_t p_drawable_index) const {
+	if (p_drawable_index < 0) {
+		return Rect2();
+	}
+
+	for (const DrawableRenderData &d : drawables) {
+		if (d.drawable_index != p_drawable_index || !d.mesh_rid.is_valid()) {
+			continue;
+		}
+
+		const AABB aabb = RenderingServer::get_singleton()->mesh_get_custom_aabb(d.mesh_rid);
+		return Rect2(Vector2(aabb.position.x, aabb.position.y), Vector2(aabb.size.x, aabb.size.y));
+	}
+
+	return Rect2();
+}

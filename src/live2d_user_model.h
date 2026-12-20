@@ -150,6 +150,8 @@ public:
 
 	void set_dragging(float p_x, float p_y);
 
+	bool hit_test(const String &p_hit_area_name, const Vector2 &p_local_position) const;
+
 	void apply_model_settings(const Live2DModelSettings &p_settings);
 
 	void update_model_parameters(float p_delta_time, bool p_motion_updated);

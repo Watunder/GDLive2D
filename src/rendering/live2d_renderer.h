@@ -204,4 +204,5 @@ public:
 	void post_draw(Csm::CubismModel &p_model, const Transform2D &p_local_to_viewport, const Rect2 &p_visible_rect, const RID &p_root_viewport_rid);
 
 	Rect2 get_local_rect() const;
+	Rect2 get_drawable_local_rect(int32_t p_drawable_index) const;
 };
