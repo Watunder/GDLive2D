@@ -706,17 +706,16 @@ bool Live2DModelInstance::_set(const StringName &p_name, const Variant &p_value)
 
 	if (key.begins_with("Model/")) {
 		const String id = key.trim_prefix("Model/");
-		const float v = p_value.operator float();
 		if (id == "Opacity") {
-			user_model->set_model_opacity(v);
+			user_model->set_model_opacity(static_cast<float>(p_value));
 			return true;
 		}
 		if (id == "EyeBlink") {
-			user_model->set_model_eye_blink_scale(v);
+			user_model->set_model_eye_blink_scale(static_cast<float>(p_value));
 			return true;
 		}
 		if (id == "LipSync") {
-			user_model->set_model_lip_sync_scale(v);
+			user_model->set_model_lip_sync_scale(static_cast<float>(p_value));
 			return true;
 		}
 
@@ -729,8 +728,7 @@ bool Live2DModelInstance::_set(const StringName &p_name, const Variant &p_value)
 			return false;
 		}
 
-		const float v = p_value.operator float();
-		user_model->set_model_parameter_value(parameter_id, v);
+		user_model->set_model_parameter_value(parameter_id, static_cast<float>(p_value));
 		return true;
 	}
 
@@ -740,7 +738,7 @@ bool Live2DModelInstance::_set(const StringName &p_name, const Variant &p_value)
 			return false;
 		}
 
-		const float v = CLAMP(p_value.operator float(), 0.0f, 1.0f);
+		const float v = CLAMP(static_cast<float>(p_value), 0.0f, 1.0f);
 
 		int32_t group_index = -1;
 		int32_t member_index = -1;
