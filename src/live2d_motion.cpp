@@ -44,7 +44,7 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 			continue;
 		}
 
-		const NodePath path = NodePath(vformat(".:%s", id));
+		const NodePath path = NodePath(vformat(".:%s/%s", target, id));
 
 		const int32_t track_index = add_track(Animation::TYPE_BEZIER);
 		track_set_path(track_index, path);
