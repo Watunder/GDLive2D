@@ -36,6 +36,10 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 		return;
 	}
 
+	// Preserve sharp stepped transitions during playback.
+	constexpr double step_gap_ratio = CMP_EPSILON * 2.0;
+	constexpr double step_min_gap = step_gap_ratio * 2.0;
+
 	for (const Dictionary curve : curves) {
 		const String id = curve.get("Id", "");
 		const String target = curve.get("Target", "");
@@ -109,7 +113,8 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 					const double dt = end_time - current_time;
 
 					if (dt > 0.0) {
-						const double hold_time = end_time - MIN(0.001, dt * 0.5);
+						const double step_gap = MAX(step_min_gap, end_time * step_gap_ratio);
+						const double hold_time = end_time - MIN(step_gap, dt * 0.5);
 						if (hold_time > current_time) {
 							const int32_t hold_key_index = bezier_track_insert_key(track_index, hold_time, current_value, Vector2(0, 0), Vector2(0, 0));
 							connect_linear(previous_key_index, current_time, current_value, hold_key_index, hold_time, current_value);
@@ -136,7 +141,8 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 					const double dt = end_time - current_time;
 
 					if (dt > 0.0) {
-						const double jump_time = current_time + MIN(0.001, dt * 0.5);
+						const double step_gap = MAX(step_min_gap, current_time * step_gap_ratio);
+						const double jump_time = current_time + MIN(step_gap, dt * 0.5);
 						const int32_t jump_key_index = bezier_track_insert_key(track_index, jump_time, end_value, Vector2(0, 0), Vector2(0, 0));
 						bezier_track_set_key_out_handle(track_index, previous_key_index, Vector2(0, 0));
 						bezier_track_set_key_in_handle(track_index, jump_key_index, Vector2(0, 0));
