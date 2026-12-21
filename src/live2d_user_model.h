@@ -36,7 +36,48 @@ public:
 		float height() const { return size_in_pixels.y / pixels_per_unit; }
 	};
 
+	// CubismExpressionMotion::ExpressionParameter
+	struct ExpressionParameter {
+		String parameter_id;
+		String blend_type;
+		float value = 0.0f;
+	};
+
 private:
+	// CubismMotionQueueEntry + ACubismMotion
+	struct ExpressionState {
+		StringName name;
+		Vector<ExpressionParameter> params;
+
+		float fade_weight = 0.0f; // CubismExpressionMotionManager::_fadeWeights
+
+		float fade_in_seconds = 0.001f; // ACubismMotion::_fadeInSeconds
+		float fade_out_seconds = 0.001f; // ACubismMotion::_fadeOutSeconds
+
+		float fade_in_start_time = 0.0f; // CubismMotionQueueEntry::_fadeInStartTimeSeconds
+		float fade_out_end_time = -1.0f; // CubismMotionQueueEntry::_endTimeSeconds
+
+		bool is_triggered_fade_out = false; // CubismMotionQueueEntry::_IsTriggeredFadeOut
+
+		void update_fade_weight(float p_time_seconds); // ACubismMotion::UpdateFadeWeight
+
+		void start_fade_out(float p_time_seconds); // CubismMotionQueueEntry::StartFadeout
+	};
+
+	// CubismExpressionMotionManager::ExpressionParameterValue
+	struct ExpressionParameterValue {
+		String parameter_id;
+		float additive_value = 0.0f;
+		float multiply_value = 1.0f;
+		float overwrite_value = 0.0f;
+	};
+
+	float expression_time_seconds = 0.0f; // CubismExpressionMotionManager::_userTimeSeconds
+	ExpressionState current_expression_state;
+	ExpressionState previous_expression_state;
+
+	//==============================================================================
+
 	Live2DRenderer *renderer = nullptr;
 
 	CanvasInfo canvas_info;
@@ -85,6 +126,8 @@ private:
 	void _load_pose(const uint8_t *p_buffer, int64_t p_size);
 	void _load_physics(const uint8_t *p_buffer, int64_t p_size);
 	void _load_user_data(const uint8_t *p_buffer, int64_t p_size);
+
+	void _update_expression(float p_delta_time); // CubismExpressionMotionManager::UpdateMotion
 
 public:
 	Live2DUserModel();
@@ -145,7 +188,7 @@ public:
 
 	void get_model_parameter_ids(PackedStringArray &r_parameter_ids) const;
 
-	void set_model_parameter_value(const String &p_parameter_id, float p_value);
+	void set_model_parameter_value(const String &p_parameter_id, float p_value, float p_weight = 1.0f);
 	float get_model_parameter_value(const String &p_parameter_id) const;
 
 	bool get_model_parameter_range(const String &p_parameter_id, float &r_min, float &r_max) const;
@@ -155,4 +198,10 @@ public:
 	void set_model_part_visible(const String &p_part_id, bool p_visible);
 	void set_model_part_opacity(const String &p_part_id, float p_value);
 	float get_model_part_opacity(const String &p_part_id) const;
+
+	//==============================================================================
+
+	StringName get_current_expression_name() const;
+	void start_expression(const StringName &p_name, const Vector<ExpressionParameter> &p_params, float p_fade_in, float p_fade_out);
+	void stop_expression();
 };

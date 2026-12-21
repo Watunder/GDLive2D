@@ -12,6 +12,7 @@ using namespace godot;
 #include <CubismDefaultParameterId.hpp>
 #include <CubismModelSettingJson.hpp>
 #include <Id/CubismIdManager.hpp>
+#include <Math/CubismMath.hpp>
 
 Live2DUserModel::Live2DUserModel() {
 	id_param_angle_x = Csm::CubismFramework::GetIdManager()->GetId(Csm::DefaultParameterId::ParamAngleX);
@@ -149,6 +150,10 @@ Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
 
 void Live2DUserModel::release_model() {
 	initialized = false;
+
+	expression_time_seconds = 0.0f;
+	current_expression_state = ExpressionState{};
+	previous_expression_state = ExpressionState{};
 
 	eye_blink_scale = 1.0f;
 	eye_blink_ids.clear();
@@ -334,6 +339,11 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 			model->SetParameterValue(id, model->GetParameterValue(id) * eye_blink_scale);
 		}
 	}
+	// CubismUpdateOrder_Expression
+	if (true) {
+		// Always use the SDK-like expression blending right now.
+		_update_expression(p_delta_time);
+	}
 	// CubismUpdateOrder_Look
 	if (look != nullptr) {
 		// Keep the drag smoothing current so re-enabling look does not snap.
@@ -449,7 +459,7 @@ void Live2DUserModel::get_model_parameter_ids(PackedStringArray &r_parameter_ids
 	}
 }
 
-void Live2DUserModel::set_model_parameter_value(const String &p_parameter_id, float p_value) {
+void Live2DUserModel::set_model_parameter_value(const String &p_parameter_id, float p_value, float p_weight) {
 	if (!model || p_parameter_id.is_empty()) {
 		return;
 	}
@@ -460,7 +470,7 @@ void Live2DUserModel::set_model_parameter_value(const String &p_parameter_id, fl
 		return;
 	}
 
-	model->SetParameterValue(id, p_value);
+	model->SetParameterValue(id, p_value, CLAMP(p_weight, 0.0f, 1.0f));
 }
 
 void Live2DUserModel::set_model_opacity(float p_opacity) {
@@ -616,4 +626,160 @@ float Live2DUserModel::get_model_part_opacity(const String &p_part_id) const {
 	}
 
 	return model->GetPartOpacity(id);
+}
+
+void Live2DUserModel::ExpressionState::update_fade_weight(float p_time_seconds) {
+	if (params.is_empty()) {
+		fade_weight = 0.0f;
+		return;
+	}
+
+	if (is_triggered_fade_out) {
+		start_fade_out(p_time_seconds);
+	}
+
+	const float fade_in = fade_in_seconds == 0.0f
+			? 1.0f
+			: Csm::CubismMath::GetEasingSine((p_time_seconds - fade_in_start_time) / fade_in_seconds);
+
+	const float fade_out = (fade_out_seconds == 0.0f || fade_out_end_time < 0.0f)
+			? 1.0f
+			: Csm::CubismMath::GetEasingSine((fade_out_end_time - p_time_seconds) / fade_out_seconds);
+
+	fade_weight = fade_in * fade_out;
+}
+
+void Live2DUserModel::ExpressionState::start_fade_out(float p_time_seconds) {
+	is_triggered_fade_out = true;
+
+	const float end_time = p_time_seconds + fade_out_seconds;
+	if (fade_out_end_time < 0.0f || end_time < fade_out_end_time) {
+		fade_out_end_time = end_time;
+	}
+}
+
+void Live2DUserModel::_update_expression(float p_delta_time) {
+	expression_time_seconds += p_delta_time;
+
+	if (current_expression_state.params.is_empty() && previous_expression_state.params.is_empty()) {
+		return;
+	}
+
+	previous_expression_state.update_fade_weight(expression_time_seconds);
+	current_expression_state.update_fade_weight(expression_time_seconds);
+
+	Vector<ExpressionParameterValue> parameter_values;
+
+	// CubismExpressionMotion::CalculateExpressionParameters
+	auto make_parameter_value = [this](const ExpressionParameter &p_param) {
+		ExpressionParameterValue value;
+		value.parameter_id = p_param.parameter_id;
+		value.overwrite_value = get_model_parameter_value(p_param.parameter_id);
+
+		if (p_param.blend_type == "Multiply") {
+			value.multiply_value = p_param.value;
+		} else if (p_param.blend_type == "Overwrite") {
+			value.overwrite_value = p_param.value;
+		} else {
+			value.additive_value = p_param.value;
+		}
+		return value;
+	};
+
+	if (previous_expression_state.fade_weight > 0.0f) {
+		for (const ExpressionParameter &param : previous_expression_state.params) {
+			parameter_values.push_back(make_parameter_value(param));
+		}
+	}
+
+	if (current_expression_state.fade_weight > 0.0f) {
+		const float fade_weight = current_expression_state.fade_weight;
+		Vector<String> current_parameter_ids;
+
+		for (const ExpressionParameter &param : current_expression_state.params) {
+			current_parameter_ids.push_back(param.parameter_id);
+
+			const ExpressionParameterValue new_value = make_parameter_value(param);
+
+			int index = -1;
+			for (int i = 0; i < parameter_values.size(); ++i) {
+				if (parameter_values[i].parameter_id == param.parameter_id) {
+					index = i;
+					break;
+				}
+			}
+
+			if (index < 0) {
+				parameter_values.push_back(new_value);
+				continue;
+			}
+
+			ExpressionParameterValue *values = parameter_values.ptrw();
+			values[index].additive_value = Math::lerp(values[index].additive_value, new_value.additive_value, fade_weight);
+			values[index].multiply_value = Math::lerp(values[index].multiply_value, new_value.multiply_value, fade_weight);
+			values[index].overwrite_value = Math::lerp(values[index].overwrite_value, new_value.overwrite_value, fade_weight);
+		}
+
+		for (int i = 0; i < parameter_values.size(); ++i) {
+			if (current_parameter_ids.find(parameter_values[i].parameter_id) >= 0) {
+				continue;
+			}
+
+			ExpressionParameterValue *values = parameter_values.ptrw();
+			const float model_value = get_model_parameter_value(values[i].parameter_id);
+			values[i].additive_value = Math::lerp(values[i].additive_value, 0.0f, fade_weight);
+			values[i].multiply_value = Math::lerp(values[i].multiply_value, 1.0f, fade_weight);
+			values[i].overwrite_value = Math::lerp(values[i].overwrite_value, model_value, fade_weight);
+		}
+	}
+
+	const float expression_weight = MIN(previous_expression_state.fade_weight + current_expression_state.fade_weight, 1.0f);
+
+	for (const ExpressionParameterValue &value : parameter_values) {
+		const float final_value = (value.overwrite_value + value.additive_value) * value.multiply_value;
+		set_model_parameter_value(value.parameter_id, final_value, expression_weight);
+	}
+
+	if (!previous_expression_state.params.is_empty() && previous_expression_state.fade_weight <= 0.0f) {
+		previous_expression_state = ExpressionState{};
+	}
+}
+
+StringName Live2DUserModel::get_current_expression_name() const {
+	return current_expression_state.name;
+}
+
+void Live2DUserModel::start_expression(const StringName &p_name, const Vector<ExpressionParameter> &p_params, float p_fade_in, float p_fade_out) {
+	if (current_expression_state.name == p_name) {
+		current_expression_state.fade_weight = 0.0f;
+		current_expression_state.fade_in_start_time = expression_time_seconds;
+		current_expression_state.fade_out_end_time = -1.0f;
+		current_expression_state.is_triggered_fade_out = false;
+		return;
+	}
+
+	if (!previous_expression_state.params.is_empty() && previous_expression_state.name == p_name) {
+		previous_expression_state = ExpressionState{};
+	}
+
+	if (!current_expression_state.params.is_empty()) {
+		current_expression_state.start_fade_out(expression_time_seconds);
+		previous_expression_state = current_expression_state;
+	}
+
+	current_expression_state = ExpressionState{};
+	current_expression_state.name = p_name;
+	current_expression_state.params = p_params;
+	current_expression_state.fade_weight = 0.0f;
+	current_expression_state.fade_in_seconds = MAX(p_fade_in, 0.001f);
+	current_expression_state.fade_out_seconds = MAX(p_fade_out, 0.001f);
+	current_expression_state.fade_in_start_time = expression_time_seconds;
+}
+
+void Live2DUserModel::stop_expression() {
+	if (!current_expression_state.params.is_empty()) {
+		current_expression_state.start_fade_out(expression_time_seconds);
+		previous_expression_state = current_expression_state;
+		current_expression_state = ExpressionState{};
+	}
 }
