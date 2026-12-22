@@ -38,6 +38,6 @@ public:
 	void play_expression(const StringName &p_name);
 	void stop_expression();
 
-	void play_motion(const StringName &p_name);
+	void play_motion(const StringName &p_name, double p_custom_blend = -1.0);
 	void stop_motion();
 };

@@ -345,6 +345,9 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 				ERR_PRINT(String("[GDLive2D] Failed to load motion file: ") + motion_path);
 				continue;
 			}
+
+			// Only make "Idle" motions repeated as the SDK's samples do.
+			motion->set_meta(META_MOTION_REPEATED, group_name == "Idle");
 			library->add_animation(animation_name, motion);
 		}
 	}

@@ -5,6 +5,13 @@
 #include "live2d_motion.h"
 #include "live2d_user_model.h"
 
+namespace {
+// Animation::is_greater_or_equal_approx
+bool _is_greater_or_equal_approx(double p_a, double p_b) {
+	return p_a > p_b || Math::is_equal_approx(p_a, p_b);
+}
+} //namespace
+
 void Live2DModelController::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_model_path", "model_path"), &Live2DModelController::set_model_path);
 	ClassDB::bind_method(D_METHOD("get_model_path"), &Live2DModelController::get_model_path);
@@ -12,7 +19,7 @@ void Live2DModelController::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("play_expression", "name"), &Live2DModelController::play_expression);
 	ClassDB::bind_method(D_METHOD("stop_expression"), &Live2DModelController::stop_expression);
 
-	ClassDB::bind_method(D_METHOD("play_motion", "name"), &Live2DModelController::play_motion);
+	ClassDB::bind_method(D_METHOD("play_motion", "name", "custom_blend"), &Live2DModelController::play_motion, DEFVAL(-1.0));
 	ClassDB::bind_method(D_METHOD("stop_motion"), &Live2DModelController::stop_motion);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "model_path"), "set_model_path", "get_model_path");
@@ -181,7 +188,7 @@ void Live2DModelController::stop_expression() {
 	notify_property_list_changed();
 }
 
-void Live2DModelController::play_motion(const StringName &p_name) {
+void Live2DModelController::play_motion(const StringName &p_name, double p_custom_blend) {
 	Live2DModelInstance *model = _get_model();
 	if (!model) {
 		return;
@@ -199,7 +206,11 @@ void Live2DModelController::play_motion(const StringName &p_name) {
 		return;
 	}
 
-	model->animation_player->play(p_name, motion->get_fade_in_time());
+	const bool repeated = motion->get_meta(META_MOTION_REPEATED, false);
+	motion->set_loop_mode(repeated ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+
+	const double custom_blend = _is_greater_or_equal_approx(p_custom_blend, 0.0) ? p_custom_blend : motion->get_fade_in_time();
+	model->animation_player->play(p_name, custom_blend);
 
 	notify_property_list_changed();
 }
