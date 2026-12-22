@@ -78,12 +78,23 @@ bool Live2DModelController::_get(const StringName &p_name, Variant &r_ret) const
 }
 
 void Live2DModelController::_get_property_list(List<PropertyInfo> *p_list) const {
-	PackedStringArray expression_names;
-	PackedStringArray motion_names;
+	String expression_names;
+	String motion_names;
 
 	Live2DModelInstance *model = _get_model();
 	if (model && model->animation_player) {
-		const PackedStringArray animation_names = model->animation_player->get_animation_list();
+#ifdef GDEXTENSION
+		const PackedStringArray list = model->animation_player->get_animation_list();
+#elif defined(GODOT_MODULE)
+		List<StringName> list;
+		model->animation_player->get_animation_list(&list);
+#endif
+
+		Vector<String> animation_names;
+		for (const StringName &E : list) {
+			animation_names.push_back(E);
+		}
+
 		for (const String &animation_name : animation_names) {
 			const Ref<Animation> animation = model->animation_player->get_animation(animation_name);
 			if (animation.is_null()) {
@@ -91,16 +102,22 @@ void Live2DModelController::_get_property_list(List<PropertyInfo> *p_list) const
 			}
 
 			if (Ref<Live2DExpression>(animation).is_valid()) {
-				expression_names.push_back(animation_name);
+				if (!animation_name.is_empty()) {
+					expression_names += ",";
+				}
+				expression_names += animation_name;
 			}
 			if (Ref<Live2DMotion>(animation).is_valid()) {
-				motion_names.push_back(animation_name);
+				if (!animation_name.is_empty()) {
+					motion_names += ",";
+				}
+				motion_names += animation_name;
 			}
 		}
 	}
 
-	p_list->push_back(PropertyInfo(Variant::STRING_NAME, "current_expression", PROPERTY_HINT_ENUM, String(",").join(expression_names), PROPERTY_USAGE_EDITOR));
-	p_list->push_back(PropertyInfo(Variant::STRING_NAME, "current_motion", PROPERTY_HINT_ENUM, String(",").join(motion_names), PROPERTY_USAGE_EDITOR));
+	p_list->push_back(PropertyInfo(Variant::STRING_NAME, "current_expression", PROPERTY_HINT_ENUM, expression_names, PROPERTY_USAGE_EDITOR));
+	p_list->push_back(PropertyInfo(Variant::STRING_NAME, "current_motion", PROPERTY_HINT_ENUM, motion_names, PROPERTY_USAGE_EDITOR));
 }
 
 void Live2DModelController::set_model_path(const NodePath &p_model_path) {
