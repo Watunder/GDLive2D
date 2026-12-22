@@ -141,9 +141,6 @@ void Live2DUserModel::load_setting_json(const String &p_json_path) {
 	if (setting_json->GetHitAreasCount() > 0) {
 		WARN_PRINT_ONCE("[GDLive2D] The HitTest feature is not implemented.");
 	}
-	if (setting_json->GetLipSyncParameterCount() > 0) {
-		WARN_PRINT_ONCE("[GDLive2D] The LipSync feature is not implemented.");
-	}
 }
 
 Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
@@ -152,6 +149,12 @@ Csm::CubismModelSettingJson *Live2DUserModel::get_setting_json() const {
 
 void Live2DUserModel::release_model() {
 	initialized = false;
+
+	eye_blink_scale = 1.0f;
+	eye_blink_ids.clear();
+
+	lip_sync_scale = 1.0f;
+	lip_sync_ids.clear();
 
 	if (pose) {
 		Csm::CubismPose::Delete(pose);
@@ -220,7 +223,17 @@ void Live2DUserModel::setup_model(const String &p_base_dir, const PackedByteArra
 
 	ERR_FAIL_COND(!setting_json);
 	{
-		if (setting_json->GetEyeBlinkParameterCount() > 0) {
+		const Csm::csmInt32 eye_blink_id_count = setting_json->GetEyeBlinkParameterCount();
+		for (Csm::csmInt32 i = 0; i < eye_blink_id_count; ++i) {
+			eye_blink_ids.push_back(setting_json->GetEyeBlinkParameterId(i));
+		}
+
+		const Csm::csmInt32 lip_sync_id_count = setting_json->GetLipSyncParameterCount();
+		for (Csm::csmInt32 i = 0; i < lip_sync_id_count; ++i) {
+			lip_sync_ids.push_back(setting_json->GetLipSyncParameterId(i));
+		}
+
+		if (eye_blink_id_count > 0) {
 			eye_blink = Csm::CubismEyeBlink::Create(setting_json);
 			if (!eye_blink) {
 				CubismLogError("Failed to CubismEyeBlink::Create().");
@@ -312,10 +325,16 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 
 	const Csm::csmFloat32 dt = p_delta_time;
 
-	// Official update order: eye blink, look, breath, physics, pose.
+	// CubismUpdateOrder_EyeBlink
 	if (eye_blink != nullptr && eye_blink_enabled && !p_motion_updated) {
 		eye_blink->UpdateParameters(model, dt);
 	}
+	if (eye_blink != nullptr && eye_blink_scale < 1.0f) {
+		for (const Csm::CubismId *id : eye_blink_ids) {
+			model->SetParameterValue(id, model->GetParameterValue(id) * eye_blink_scale);
+		}
+	}
+	// CubismUpdateOrder_Look
 	if (look != nullptr) {
 		// Keep the drag smoothing current so re-enabling look does not snap.
 		drag_manager->Update(dt);
@@ -323,12 +342,21 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 			look->UpdateParameters(model, drag_manager->GetX(), drag_manager->GetY());
 		}
 	}
+	// CubismUpdateOrder_Breath
 	if (breath != nullptr && breath_enabled) {
 		breath->UpdateParameters(model, dt);
 	}
+	// CubismUpdateOrder_Physics
 	if (physics != nullptr) {
 		physics->Evaluate(model, dt);
 	}
+	// CubismUpdateOrder_LipSync
+	if (lip_sync_scale < 1.0f) {
+		for (const Csm::CubismId *id : lip_sync_ids) {
+			model->SetParameterValue(id, model->GetParameterValue(id) * lip_sync_scale);
+		}
+	}
+	// CubismUpdateOrder_Pose
 	if (pose != nullptr) {
 		pose->UpdateParameters(model, dt);
 	}
@@ -440,7 +468,7 @@ void Live2DUserModel::set_model_opacity(float p_opacity) {
 		return;
 	}
 
-	model->SetModelOpacity(p_opacity);
+	model->SetModelOpacity(CLAMP(p_opacity, 0.0f, 1.0f));
 }
 
 float Live2DUserModel::get_model_opacity() const {
@@ -449,6 +477,22 @@ float Live2DUserModel::get_model_opacity() const {
 	}
 
 	return model->GetModelOpacity();
+}
+
+void Live2DUserModel::set_model_eye_blink_scale(float p_scale) {
+	eye_blink_scale = CLAMP(p_scale, 0.0f, 1.0f);
+}
+
+float Live2DUserModel::get_model_eye_blink_scale() const {
+	return eye_blink_scale;
+}
+
+void Live2DUserModel::set_model_lip_sync_scale(float p_scale) {
+	lip_sync_scale = CLAMP(p_scale, 0.0f, 1.0f);
+}
+
+float Live2DUserModel::get_model_lip_sync_scale() const {
+	return lip_sync_scale;
 }
 
 float Live2DUserModel::get_model_parameter_value(const String &p_parameter_id) const {

@@ -73,6 +73,12 @@ private:
 	bool look_enabled = true;
 	bool breath_enabled = true;
 
+	float eye_blink_scale = 1.0f;
+	Vector<const Csm::CubismId *> eye_blink_ids;
+
+	float lip_sync_scale = 1.0f;
+	Vector<const Csm::CubismId *> lip_sync_ids;
+
 	Csm::CubismModelUserData *model_user_data = nullptr;
 
 	void _load_model(const uint8_t *p_buffer, int64_t p_size);
@@ -126,13 +132,21 @@ public:
 
 	//==============================================================================
 
+	void set_model_opacity(float p_opacity);
+	float get_model_opacity() const;
+
+	void set_model_eye_blink_scale(float p_scale);
+	float get_model_eye_blink_scale() const;
+
+	void set_model_lip_sync_scale(float p_scale);
+	float get_model_lip_sync_scale() const;
+
+	//==============================================================================
+
 	void get_model_parameter_ids(PackedStringArray &r_parameter_ids) const;
 
 	void set_model_parameter_value(const String &p_parameter_id, float p_value);
 	float get_model_parameter_value(const String &p_parameter_id) const;
-
-	void set_model_opacity(float p_opacity);
-	float get_model_opacity() const;
 
 	bool get_model_parameter_range(const String &p_parameter_id, float &r_min, float &r_max) const;
 	float get_model_parameter_default_value(const String &p_parameter_id) const;

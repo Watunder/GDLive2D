@@ -32,7 +32,7 @@ void Live2DExpression::_from_dict(const Dictionary &p_dict) {
 
 		blend_modes[id] = parameter.get("Blend", "Add");
 
-		const NodePath path = NodePath(vformat(".:%s", id));
+		const NodePath path = NodePath(vformat(".:Parameter/%s", id));
 
 		const int32_t track_index = add_track(Animation::TYPE_VALUE);
 		track_set_path(track_index, path);

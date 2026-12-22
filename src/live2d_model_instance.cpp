@@ -704,33 +704,54 @@ TypedArray<Texture2D> Live2DModelInstance::get_textures() const {
 bool Live2DModelInstance::_set(const StringName &p_name, const Variant &p_value) {
 	const String key = p_name;
 
-	if (parameter_ids.has(key)) {
-		const float v = p_value.operator float();
-		user_model->set_model_parameter_value(key, v);
-		return true;
-	}
-
-	if (part_ids.has(key)) {
-		int32_t gi = -1;
-		int32_t mi = -1;
-		if (_part_id_in_pose_group(pose_groups, key, &gi, &mi)) {
-			const PackedStringArray &linked_parts = pose_groups[gi];
-			const bool part_visible = (p_value.operator float() > 0.0f);
-			for (int32_t mj = 0; mj < linked_parts.size(); ++mj) {
-				const String part_id = linked_parts[mj];
-				user_model->set_model_part_visible(part_id, (mj == mi) ? part_visible : !part_visible);
-			}
+	if (key.begins_with("Model/")) {
+		const String id = key.trim_prefix("Model/");
+		if (id == "Opacity") {
+			user_model->set_model_opacity(static_cast<float>(p_value));
+			return true;
+		}
+		if (id == "EyeBlink") {
+			user_model->set_model_eye_blink_scale(static_cast<float>(p_value));
+			return true;
+		}
+		if (id == "LipSync") {
+			user_model->set_model_lip_sync_scale(static_cast<float>(p_value));
 			return true;
 		}
 
-		const float v = CLAMP(p_value.operator float(), 0.0f, 1.0f);
-		user_model->set_model_part_opacity(key, v);
+		return false;
+	}
+
+	if (key.begins_with("Parameter/")) {
+		const String parameter_id = key.trim_prefix("Parameter/");
+		if (!parameter_ids.has(parameter_id)) {
+			return false;
+		}
+
+		user_model->set_model_parameter_value(parameter_id, static_cast<float>(p_value));
 		return true;
 	}
 
-	if (key == "Opacity") {
-		const float v = CLAMP(p_value.operator float(), 0.0f, 1.0f);
-		user_model->set_model_opacity(v);
+	if (key.begins_with("PartOpacity/")) {
+		const String part_id = key.trim_prefix("PartOpacity/");
+		if (!part_ids.has(part_id)) {
+			return false;
+		}
+
+		const float v = CLAMP(static_cast<float>(p_value), 0.0f, 1.0f);
+
+		int32_t group_index = -1;
+		int32_t member_index = -1;
+		if (_part_id_in_pose_group(pose_groups, part_id, &group_index, &member_index)) {
+			const PackedStringArray &linked_parts = pose_groups[group_index];
+			const bool part_visible = (v > 0.0f);
+			for (int32_t i = 0; i < linked_parts.size(); ++i) {
+				user_model->set_model_part_visible(linked_parts[i], (i == member_index) ? part_visible : !part_visible);
+			}
+		} else {
+			user_model->set_model_part_opacity(part_id, v);
+		}
+
 		return true;
 	}
 
@@ -740,22 +761,45 @@ bool Live2DModelInstance::_set(const StringName &p_name, const Variant &p_value)
 bool Live2DModelInstance::_get(const StringName &p_name, Variant &r_ret) const {
 	const String key = p_name;
 
-	if (parameter_ids.has(key)) {
-		r_ret = user_model->get_model_parameter_value(key);
-		return true;
-	}
-
-	if (part_ids.has(key)) {
-		if (_part_id_in_pose_group(pose_groups, key)) {
-			r_ret = user_model->get_model_parameter_value(key);
-		} else {
-			r_ret = user_model->get_model_part_opacity(key);
+	if (key.begins_with("Model/")) {
+		const String id = key.trim_prefix("Model/");
+		if (id == "Opacity") {
+			r_ret = user_model->get_model_opacity();
+			return true;
 		}
+		if (id == "EyeBlink") {
+			r_ret = user_model->get_model_eye_blink_scale();
+			return true;
+		}
+		if (id == "LipSync") {
+			r_ret = user_model->get_model_lip_sync_scale();
+			return true;
+		}
+
+		return false;
+	}
+
+	if (key.begins_with("Parameter/")) {
+		const String parameter_id = key.trim_prefix("Parameter/");
+		if (!parameter_ids.has(parameter_id)) {
+			return false;
+		}
+
+		r_ret = user_model->get_model_parameter_value(parameter_id);
 		return true;
 	}
 
-	if (key == "Opacity") {
-		r_ret = user_model->get_model_opacity();
+	if (key.begins_with("PartOpacity/")) {
+		const String part_id = key.trim_prefix("PartOpacity/");
+		if (!part_ids.has(part_id)) {
+			return false;
+		}
+
+		if (_part_id_in_pose_group(pose_groups, part_id)) {
+			r_ret = user_model->get_model_parameter_value(part_id);
+		} else {
+			r_ret = user_model->get_model_part_opacity(part_id);
+		}
 		return true;
 	}
 
@@ -763,10 +807,12 @@ bool Live2DModelInstance::_get(const StringName &p_name, Variant &r_ret) const {
 }
 
 void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
-	p_list->push_back(PropertyInfo(Variant::NIL, "Model", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_GROUP));
-	p_list->push_back(PropertyInfo(Variant::FLOAT, "Opacity", PROPERTY_HINT_RANGE, "0.0,1.0,0.001,or_less,or_greater"));
+	p_list->push_back(PropertyInfo(Variant::NIL, "Model", PROPERTY_HINT_NONE, "Model/", PROPERTY_USAGE_GROUP));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/Opacity", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/EyeBlink", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/LipSync", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
 
-	p_list->push_back(PropertyInfo(Variant::NIL, "Parameter", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_GROUP));
+	p_list->push_back(PropertyInfo(Variant::NIL, "Parameter", PROPERTY_HINT_NONE, "Parameter/", PROPERTY_USAGE_GROUP));
 	for (const String &parameter_id : parameter_ids) {
 		float min_v = -1.0f;
 		float max_v = 1.0f;
@@ -774,12 +820,12 @@ void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
 			user_model->get_model_parameter_range(parameter_id, min_v, max_v);
 		}
 		const String hint = vformat("%s,%s,0.001,or_less,or_greater", String::num_real(min_v), String::num_real(max_v));
-		p_list->push_back(PropertyInfo(Variant::FLOAT, parameter_id, PROPERTY_HINT_RANGE, hint));
+		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("Parameter/%s", parameter_id), PROPERTY_HINT_RANGE, hint));
 	}
 
-	p_list->push_back(PropertyInfo(Variant::NIL, "PartOpacity", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_GROUP));
+	p_list->push_back(PropertyInfo(Variant::NIL, "PartOpacity", PROPERTY_HINT_NONE, "PartOpacity/", PROPERTY_USAGE_GROUP));
 	for (const String &part_id : part_ids) {
-		p_list->push_back(PropertyInfo(Variant::FLOAT, part_id, PROPERTY_HINT_RANGE, "0.0,1.0,0.001,or_less,or_greater"));
+		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("PartOpacity/%s", part_id), PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
 	}
 }
 
