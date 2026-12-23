@@ -20,6 +20,7 @@ class Live2DModelController : public Node {
 
 private:
 	NodePath model_path;
+	PackedStringArray loop_groups = { String("Idle") };
 
 	Live2DModelInstance *_get_model() const;
 
@@ -34,6 +35,9 @@ protected:
 public:
 	void set_model_path(const NodePath &p_model_path);
 	NodePath get_model_path() const;
+
+	void set_loop_groups(const PackedStringArray &p_groups);
+	PackedStringArray get_loop_groups() const;
 
 	void play_expression(const StringName &p_name);
 	void stop_expression();

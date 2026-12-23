@@ -19,15 +19,15 @@ void Live2DMotion::_from_dict(const Dictionary &p_dict) {
 	fade_out_time = 1.0f;
 
 	double duration = 0.0;
-	// bool is_loop = false;
+	loop_allowed = false;
 
 	const Dictionary meta = p_dict.get("Meta", Dictionary());
 	if (!meta.is_empty()) {
 		duration = static_cast<double>(meta.get("Duration", 0.0));
-		// is_loop = static_cast<bool>(meta.get("Loop", false));
+		loop_allowed = static_cast<bool>(meta.get("Loop", false));
 		fade_in_time = static_cast<float>(static_cast<double>(meta.get("FadeInTime", 1.0)));
 		fade_out_time = static_cast<float>(static_cast<double>(meta.get("FadeOutTime", 1.0)));
-		// set_loop_mode(is_loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+		set_loop_mode(loop_allowed ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
 	}
 
 	const Array curves = p_dict.get("Curves", Array());
