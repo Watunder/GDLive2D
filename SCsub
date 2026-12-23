@@ -6,7 +6,7 @@ Import("env_modules")
 import glob
 import os
 
-from gdlive2d_methods import link_cubism_core_library
+from gdlive2d_methods import link_shared_cubism_core_library, link_static_cubism_core_library
 
 CUBISM_FRAMEWORK_SRC_PATHS = (
     ".",
@@ -52,7 +52,11 @@ env_cubism_framework.disable_warnings()
 env_cubism_framework.add_source_files(thirdparty_obj, thirdparty_cubism_framework_sources)
 env.modules_sources += thirdparty_obj
 
-link_cubism_core_library(env, thirdparty_cubism_core_dir)
+if env["static_cubism_core"]:
+    link_static_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "lib"))
+else:
+    runtime = link_shared_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "dll"))
+    thirdparty_obj += env.Install(env.Dir("#bin"), runtime)
 
 # Godot source files
 

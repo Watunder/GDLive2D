@@ -91,12 +91,19 @@ def can_build(env, platform):
         )
         return False
 
+    if not env["static_cubism_core"] and platform == "ios":
+        print("The Cubism SDK does not ship a shared Cubism Core library for ios.")
+        return False
+
     return True
 
 
 def get_opts(platform=None):
+    from SCons.Variables import BoolVariable
+
     return [
         ("cubism_sdk", "Path to the Cubism SDK"),
+        BoolVariable("static_cubism_core", "Link the static Cubism Core library", True),
     ]
 
 
