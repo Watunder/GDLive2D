@@ -180,7 +180,7 @@ void Live2DModelController::play_expression(const StringName &p_name) {
 
 	const Ref<Live2DExpression> expression = animation;
 	if (expression.is_null()) {
-		ERR_PRINT_ED(vformat("Animation '%s' is not a Live2DExpression.", p_name));
+		ERR_PRINT_ED(vformat("[GDLive2D] Animation '%s' is not a Live2DExpression.", p_name));
 		return;
 	}
 
@@ -219,7 +219,7 @@ void Live2DModelController::play_motion(const StringName &p_name, double p_custo
 
 	const Ref<Live2DMotion> motion = animation;
 	if (motion.is_null()) {
-		ERR_PRINT_ED(vformat("Animation '%s' is not a Live2DMotion.", p_name));
+		ERR_PRINT_ED(vformat("[GDLive2D] Animation '%s' is not a Live2DMotion.", p_name));
 		return;
 	}
 

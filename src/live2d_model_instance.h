@@ -29,7 +29,7 @@ class Live2DModelController;
 class Live2DModelInstance : public MeshInstance2D {
 	GDCLASS(Live2DModelInstance, MeshInstance2D);
 
-	friend class Live2DModelController;
+	friend Live2DModelController;
 
 private:
 	Live2DUserModel *user_model = nullptr;
