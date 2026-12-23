@@ -24,8 +24,12 @@ using namespace godot;
 #include "live2d_user_model.h"
 #include "utils/viewport_group.h"
 
+class Live2DModelController;
+
 class Live2DModelInstance : public MeshInstance2D {
 	GDCLASS(Live2DModelInstance, MeshInstance2D);
+
+	friend Live2DModelController;
 
 private:
 	Live2DUserModel *user_model = nullptr;

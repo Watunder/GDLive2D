@@ -12,6 +12,8 @@ using namespace godot;
 #include "scene/resources/animation.h"
 #endif
 
+constexpr const char *META_MOTION_REPEATED = "_motion_repeated";
+
 class Live2DMotion : public Animation {
 	GDCLASS(Live2DMotion, Animation);
 

@@ -17,6 +17,7 @@ using namespace godot;
 #include "src/cubism_allocator.h"
 #include "src/live2d_expression.h"
 #include "src/live2d_moc_file.h"
+#include "src/live2d_model_controller.h"
 #include "src/live2d_model_instance.h"
 #include "src/live2d_model_settings.h"
 #include "src/live2d_motion.h"
@@ -79,6 +80,8 @@ void initialize_live2d_module(ModuleInitializationLevel p_level) {
 
 		GDREGISTER_CLASS(Live2DModelInstance);
 		GDREGISTER_CLASS(ResourceFormatLoaderLive2DModel);
+
+		GDREGISTER_CLASS(Live2DModelController);
 
 		resource_format_loader_live2d_moc_file.instantiate();
 		resource_format_loader_live2d_model.instantiate();
