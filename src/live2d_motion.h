@@ -12,13 +12,13 @@ using namespace godot;
 #include "scene/resources/animation.h"
 #endif
 
-constexpr const char *META_MOTION_REPEATED = "_motion_repeated";
-
 class Live2DMotion : public Animation {
 	GDCLASS(Live2DMotion, Animation);
 
 private:
 	String path_to_file;
+
+	bool loop_allowed = false;
 
 	float fade_in_time = 1.0f;
 	float fade_out_time = 1.0f;
@@ -31,6 +31,8 @@ protected:
 public:
 	Error load(String p_path);
 	String get_load_path() const;
+
+	bool is_loop_allowed() const { return loop_allowed; }
 
 	float get_fade_in_time() const { return fade_in_time; }
 	float get_fade_out_time() const { return fade_out_time; }

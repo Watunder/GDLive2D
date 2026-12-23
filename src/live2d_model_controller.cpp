@@ -10,11 +10,24 @@ namespace {
 bool _is_greater_or_equal_approx(double p_a, double p_b) {
 	return p_a > p_b || Math::is_equal_approx(p_a, p_b);
 }
+
+// Motion names are prefixed by their group name.
+bool _is_in_groups(const StringName &p_name, const PackedStringArray &p_groups) {
+	for (String group : p_groups) {
+		if (String(p_name).begins_with(group + "_")) {
+			return true;
+		}
+	}
+	return false;
+}
 } //namespace
 
 void Live2DModelController::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_model_path", "model_path"), &Live2DModelController::set_model_path);
 	ClassDB::bind_method(D_METHOD("get_model_path"), &Live2DModelController::get_model_path);
+
+	ClassDB::bind_method(D_METHOD("set_loop_groups", "groups"), &Live2DModelController::set_loop_groups);
+	ClassDB::bind_method(D_METHOD("get_loop_groups"), &Live2DModelController::get_loop_groups);
 
 	ClassDB::bind_method(D_METHOD("play_expression", "name"), &Live2DModelController::play_expression);
 	ClassDB::bind_method(D_METHOD("stop_expression"), &Live2DModelController::stop_expression);
@@ -23,6 +36,7 @@ void Live2DModelController::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("stop_motion"), &Live2DModelController::stop_motion);
 
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "model_path"), "set_model_path", "get_model_path");
+	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "loop_groups"), "set_loop_groups", "get_loop_groups");
 }
 
 bool Live2DModelController::_set(const StringName &p_name, const Variant &p_value) {
@@ -133,6 +147,31 @@ NodePath Live2DModelController::get_model_path() const {
 	return model_path;
 }
 
+void Live2DModelController::set_loop_groups(const PackedStringArray &p_groups) {
+	if (loop_groups == p_groups) {
+		return;
+	}
+	loop_groups = p_groups;
+
+	Live2DModelInstance *model = _get_model();
+	if (!model || !model->animation_player || !model->animation_player->is_playing()) {
+		return;
+	}
+
+	const StringName current = model->animation_player->get_current_animation();
+	const Ref<Live2DMotion> motion = model->animation_player->get_animation(current);
+	if (motion.is_null()) {
+		return;
+	}
+
+	const bool loop = _is_in_groups(current, loop_groups) && motion->is_loop_allowed();
+	motion->set_loop_mode(loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+}
+
+PackedStringArray Live2DModelController::get_loop_groups() const {
+	return loop_groups;
+}
+
 Live2DModelInstance *Live2DModelController::_get_model() const {
 	return Object::cast_to<Live2DModelInstance>(get_node_or_null(model_path));
 }
@@ -223,8 +262,8 @@ void Live2DModelController::play_motion(const StringName &p_name, double p_custo
 		return;
 	}
 
-	const bool repeated = motion->get_meta(META_MOTION_REPEATED, false);
-	motion->set_loop_mode(repeated ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
+	const bool loop = _is_in_groups(p_name, loop_groups) && motion->is_loop_allowed();
+	motion->set_loop_mode(loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
 
 	const double custom_blend = _is_greater_or_equal_approx(p_custom_blend, 0.0) ? p_custom_blend : motion->get_fade_in_time();
 	model->animation_player->play(p_name, custom_blend);
