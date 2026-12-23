@@ -20,7 +20,7 @@ class Live2DModelController : public Node {
 
 private:
 	NodePath model_path;
-	PackedStringArray loop_groups = { String("Idle") };
+	PackedStringArray loop_groups = { "Idle" };
 
 	Live2DModelInstance *_get_model() const;
 
