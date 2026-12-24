@@ -123,6 +123,10 @@ func _select_model(p_index: int) -> void:
 		return
 
 	current_index = p_index
+
+	controller.stop_expression()
+	controller.stop_motion()
+
 	for i in models.size():
 		var active := i == p_index
 		models[i].visible = active
