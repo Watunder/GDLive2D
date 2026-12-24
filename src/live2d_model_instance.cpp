@@ -688,6 +688,9 @@ bool Live2DModelInstance::hit_test(const String &p_hit_area_name, const Vector2 
 	if (!user_model || !user_model->is_initialized()) {
 		return false;
 	}
+	if (!is_visible_in_tree()) {
+		return false;
+	}
 
 	return user_model->hit_test(p_hit_area_name, p_local_position);
 }

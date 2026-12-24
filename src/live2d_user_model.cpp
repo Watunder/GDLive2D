@@ -326,6 +326,23 @@ bool Live2DUserModel::hit_test(const String &p_hit_area_name, const Vector2 &p_l
 	for (Csm::csmInt32 i = 0; i < count; i++) {
 		if (setting_json->GetHitAreaName(i) == p_hit_area_name) {
 			const int32_t drawable_index = model->GetDrawableIndex(setting_json->GetHitAreaId(i));
+			if (drawable_index < 0) {
+				return false;
+			}
+
+			// Mirror the visibility rules from Live2DRenderer::_render_drawable.
+			if (model->GetDrawableVertexCount(drawable_index) <= 0) {
+				return false;
+			}
+			const bool visible = model->GetDrawableDynamicFlagIsVisible(drawable_index);
+			if (!visible) {
+				return false;
+			}
+			const float opacity = model->GetDrawableOpacity(drawable_index) * model->GetModelOpacity();
+			if (opacity <= 0.0f) {
+				return false;
+			}
+
 			const Rect2 local_rect = renderer->get_drawable_local_rect(drawable_index);
 			return local_rect.has_area() && local_rect.has_point(p_local_position);
 		}
