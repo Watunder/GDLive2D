@@ -5,7 +5,7 @@ def _get_library(dir, *paths):
     return os.path.join(dir, *paths)
 
 
-def _get_arch(platform, arch):
+def get_arch(platform, arch):
     if arch == "x86_32":
         return "x86"
     if platform == "android" and arch == "arm64":
@@ -15,7 +15,7 @@ def _get_arch(platform, arch):
 
 def link_static_cubism_core_library(env, dir):
     platform = env["platform"]
-    arch = _get_arch(platform, env["arch"])
+    arch = get_arch(platform, env["arch"])
 
     if platform == "windows":
         if env.get("use_mingw", False):
@@ -51,16 +51,19 @@ def link_static_cubism_core_library(env, dir):
 
 def link_shared_cubism_core_library(env, dir):
     platform = env["platform"]
-    arch = _get_arch(platform, env["arch"])
+    arch = get_arch(platform, env["arch"])
 
     if platform == "windows":
         lib = _get_library(dir, platform, arch, "Live2DCubismCore.lib")
+        if not env.get("use_mingw", False):
+            # LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32
+            env.Append(LINKFLAGS=["/DEPENDENTLOADFLAG:0x900"])
     elif platform == "linux":
         lib = _get_library(dir, platform, arch, "libLive2DCubismCore.so")
-        env.Append(LINKFLAGS=["-Wl,-R,$$ORIGIN"])
+        env.Append(LINKFLAGS=["-Wl,-R,'$$ORIGIN'"])
     elif platform == "macos":
         lib = _get_library(dir, platform, "libLive2DCubismCore.dylib")
-        env.Append(LINKFLAGS=["-Wl,-R,@loader_path"])
+        env.Append(LINKFLAGS=["-Wl,-rpath,@loader_path"])
     elif platform == "android":
         lib = _get_library(dir, platform, arch, "libLive2DCubismCore.so")
         if arch != "x86":

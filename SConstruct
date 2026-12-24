@@ -64,10 +64,14 @@ thirdparty_cubism_framework_sources = [
 sources += thirdparty_cubism_framework_sources
 
 if env["static_cubism_core"]:
+    config = "misc/live2d.static.gdextension"
     link_static_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "lib"))
 else:
+    config = "misc/live2d.shared.gdextension"
     runtime = link_shared_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "dll"))
     Default(env.Install("addons/gdlive2d/bin", runtime))
+
+Default(env.InstallAs("addons/gdlive2d/live2d.gdextension", config))
 
 # Godot source files
 

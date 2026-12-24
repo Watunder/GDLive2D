@@ -95,6 +95,9 @@ def can_build(env, platform):
         print("The Cubism SDK does not ship a shared Cubism Core library for ios.")
         return False
 
+    if not env["static_cubism_core"] and platform == "macos" and library == "module":
+        print("The shared Cubism Core library needs to be added to Contents/Frameworks.")
+
     return True
 
 

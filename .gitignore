@@ -402,3 +402,6 @@ $RECYCLE.BIN/
 ###################
 
 lib/CubismSdkForNative*/
+
+# Generated from misc/live2d.*.gdextension by SConstruct
+/addons/gdlive2d/live2d.gdextension
