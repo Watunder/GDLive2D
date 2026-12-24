@@ -20,10 +20,10 @@ repos:
     hooks:
       - id: ruff
         args: [--fix]
-        files: ^(config|gdlive2d_methods)\.py$|^(SConstruct|SCsub)$
+        files: ^(config|gdlive2d_methods|misc/scripts/.*)\.py$|^(SConstruct|SCsub)$
         types_or: [text]
       - id: ruff-format
-        files: ^(config|gdlive2d_methods)\.py$|^(SConstruct|SCsub)$
+        files: ^(config|gdlive2d_methods|misc/scripts/.*)\.py$|^(SConstruct|SCsub)$
         types_or: [text]
 
   - repo: https://github.com/pre-commit/mirrors-mypy
@@ -39,3 +39,12 @@ repos:
     hooks:
       - id: codespell
         additional_dependencies: [tomli]
+
+  - repo: local
+    hooks:
+      - id: strip-scene-meta
+        name: strip-scene-meta
+        language: python
+        entry: python misc/scripts/strip_scene_meta.py
+        files: \.(tscn|tres)$
+        types_or: [text]
