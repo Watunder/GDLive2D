@@ -225,6 +225,8 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_drag_position", "position"), &Live2DModelInstance::set_drag_position);
 	ClassDB::bind_method(D_METHOD("get_drag_position"), &Live2DModelInstance::get_drag_position);
 
+	ClassDB::bind_method(D_METHOD("hit_test", "hit_area_name", "local_position"), &Live2DModelInstance::hit_test);
+
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE_PATH, "*.model3.json"), "set_model_entry", "get_model_entry");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "model_settings", PROPERTY_HINT_RESOURCE_TYPE, "Live2DModelSettings"), "set_model_settings", "get_model_settings");
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2I, "mask_size", PROPERTY_HINT_NONE, "suffix:px"), "set_mask_size", "get_mask_size");
@@ -381,7 +383,7 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	animation_player->set_autoplay(String());
 }
 
-Size2 Live2DModelInstance::_get_screen_size() {
+Size2 Live2DModelInstance::_get_screen_size() const {
 	if (is_part_of_edited_scene() || !is_inside_tree()) {
 #ifdef GDEXTENSION
 		return Size2(ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_width"), ProjectSettings::get_singleton()->get_setting_with_override("display/window/size/viewport_height"));
@@ -680,6 +682,17 @@ void Live2DModelInstance::set_drag_position(const Vector2 &p_position) {
 
 Vector2 Live2DModelInstance::get_drag_position() const {
 	return drag_position;
+}
+
+bool Live2DModelInstance::hit_test(const String &p_hit_area_name, const Vector2 &p_local_position) const {
+	if (!user_model || !user_model->is_initialized()) {
+		return false;
+	}
+	if (!is_visible_in_tree()) {
+		return false;
+	}
+
+	return user_model->hit_test(p_hit_area_name, p_local_position);
 }
 
 Rect2 Live2DModelInstance::get_local_rect() const {

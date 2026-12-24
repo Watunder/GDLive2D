@@ -64,7 +64,7 @@ private:
 
 	void _apply_model_settings();
 
-	Size2 _get_screen_size();
+	Size2 _get_screen_size() const;
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
 
 	void _create_renderer();
@@ -104,6 +104,8 @@ public:
 
 	void set_drag_position(const Vector2 &p_position);
 	Vector2 get_drag_position() const;
+
+	bool hit_test(const String &p_hit_area_name, const Vector2 &p_local_position) const;
 
 	Ref<Live2DMocFile> get_moc_file() const;
 	TypedArray<Texture2D> get_textures() const;
