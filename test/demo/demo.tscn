@@ -8,10 +8,10 @@
 [node name="Demo" type="Node2D"]
 script = ExtResource("1_demo")
 
-[node name="UI" type="CanvasLayer" parent="."]
+[node name="Background" type="CanvasLayer" parent="."]
 layer = -1
 
-[node name="TextureRect" type="TextureRect" parent="UI"]
+[node name="BackTexture" type="TextureRect" parent="Background"]
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
@@ -20,6 +20,9 @@ grow_vertical = 2
 mouse_filter = 2
 texture = ExtResource("2_back")
 stretch_mode = 5
+
+[node name="UI" type="CanvasLayer" parent="."]
+layer = 1
 
 [node name="GearButton" type="Button" parent="UI"]
 anchors_preset = 1
