@@ -27,7 +27,7 @@ func _ready() -> void:
 
 	var model_paths := _find_models()
 	if model_paths.is_empty():
-		push_error("[DEMO] No *.model3.json found under %s." % RESOURCES_DIR)
+		push_error("[DEMO][E] No *.model3.json found under %s" % RESOURCES_DIR)
 		return
 
 	for i in model_paths.size():
@@ -59,12 +59,12 @@ func _create_controller() -> void:
 func _create_model(p_model_entry: String) -> void:
 	var packed := load(p_model_entry) as PackedScene
 	if packed == null:
-		push_error("[DEMO] Failed to load model: %s." % p_model_entry)
+		push_error("[DEMO][E] Failed to load model: %s" % p_model_entry)
 		return
 
 	var model := packed.instantiate() as Live2DModelInstance
 	if model == null:
-		push_error("[DEMO] Failed to instantiate model: %s." % p_model_entry)
+		push_error("[DEMO][E] Failed to instantiate model: %s" % p_model_entry)
 		return
 
 	var setting := _read_model_setting(p_model_entry)
@@ -134,7 +134,7 @@ func _select_model(p_index: int) -> void:
 	active_motion = StringName()
 	_play_motion(_random_motion_name(MOTION_GROUP_IDLE))
 
-	print("[DEMO] Selected model: %s." % models[p_index].name)
+	print("[DEMO][I] Selected model: %s" % models[p_index].name)
 
 
 func _on_gear_pressed() -> void:
