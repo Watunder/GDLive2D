@@ -10,7 +10,7 @@ config_version=5
 
 [application]
 
-config/name="GDLive2D Demo"
+config/name="GDLive2D Demo Test"
 run/main_scene="res://demo.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
