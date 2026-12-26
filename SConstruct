@@ -4,7 +4,14 @@ import glob
 import os
 
 from config import can_build, get_opts
-from gdlive2d_methods import link_shared_cubism_core_library, link_static_cubism_core_library
+from gdlive2d_methods import (
+    create_gdextension_config,
+    link_shared_cubism_core_library,
+    link_static_cubism_core_library,
+)
+
+PLUGIN_NAME = "gdlive2d"
+ADDON_DIR = os.path.join("addons", PLUGIN_NAME)
 
 CUBISM_FRAMEWORK_SRC_PATHS = (
     ".",
@@ -64,14 +71,18 @@ thirdparty_cubism_framework_sources = [
 sources += thirdparty_cubism_framework_sources
 
 if env["static_cubism_core"]:
-    config = "misc/live2d.static.gdextension"
     link_static_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "lib"))
 else:
-    config = "misc/live2d.shared.gdextension"
     runtime = link_shared_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "dll"))
-    Default(env.Install("addons/gdlive2d/bin", runtime))
+    Default(env.Install(os.path.join(ADDON_DIR, "bin"), runtime))
 
-Default(env.InstallAs("addons/gdlive2d/live2d.gdextension", config))
+Default(
+    env.Textfile(
+        os.path.join(ADDON_DIR, "live2d.gdextension"),
+        env.Value(create_gdextension_config(PLUGIN_NAME, env["static_cubism_core"])),
+        TEXTFILESUFFIX="",
+    )
+)
 
 # Godot source files
 
@@ -83,7 +94,7 @@ sources += glob.glob("src/rendering/*.cpp")
 BIN_DIR = env.Dir("#bin").abspath
 OBJ_DIR = os.path.join(BIN_DIR, "obj")
 
-BIN_NAME = "libgdlive2d{}{}".format(env["suffix"], env["SHLIBSUFFIX"])
+BIN_NAME = "lib{}{}{}".format(PLUGIN_NAME, env["suffix"], env["SHLIBSUFFIX"])
 
 
 def _resolve_object_target(env, src, obj_dir):
@@ -100,7 +111,7 @@ library = env.SharedLibrary(
 )
 
 installed_library = env.InstallAs(
-    os.path.join("addons/gdlive2d/bin", BIN_NAME),
+    os.path.join(ADDON_DIR, "bin", BIN_NAME),
     next(n for n in library if os.path.basename(n.get_abspath()) == BIN_NAME),
 )
 

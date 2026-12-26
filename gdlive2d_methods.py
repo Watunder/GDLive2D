@@ -78,3 +78,64 @@ def link_shared_cubism_core_library(env, dir):
         return _get_library(dir, platform, arch, "Live2DCubismCore.dll")
     else:
         return lib
+
+
+def create_gdextension_config(plugin_name, static_cubism_core):
+    from config import SUPPORTED_PLATFORM_ARCHS
+
+    # Library file extension per platform; an xcframework is a directory.
+    library_extensions = {
+        "windows": "dll",
+        "linux": "so",
+        "macos": "dylib",
+        "android": "so",
+        "ios": "xcframework",
+    }
+
+    platforms = list(SUPPORTED_PLATFORM_ARCHS)
+    if not static_cubism_core:
+        # The Cubism SDK does not ship a shared Cubism Core library for ios.
+        platforms.remove("ios")
+
+    lines = [
+        "[configuration]",
+        "",
+        # Must match the entry symbol exported by register_types.cpp.
+        'entry_symbol="gdlive2d_init"',
+        'compatibility_minimum="4.5"',
+        "",
+        "[libraries]",
+        "",
+    ]
+
+    for platform in platforms:
+        extension = library_extensions[platform]
+        targets = {"template_debug": "debug", "template_release": "release"}
+        # Only desktop platforms provide an editor library.
+        if platform not in ("android", "ios"):
+            targets = {"editor": "editor", **targets}
+        # An xcframework holds every architecture in a single directory.
+        arch_suffixes = [""] if platform == "ios" else [f".{arch}" for arch in sorted(SUPPORTED_PLATFORM_ARCHS[platform])]
+        for arch_suffix in arch_suffixes:
+            lines.extend(
+                f'{platform}.{build_type}{arch_suffix}="bin/lib{plugin_name}.{platform}.'
+                f'{target}{arch_suffix}.{extension}"'
+                for target, build_type in targets.items()
+            )
+
+    if not static_cubism_core:
+        lines.extend(["", "[dependencies]", ""])
+        for platform in platforms:
+            if platform == "windows":
+                library = "Live2DCubismCore.dll"
+            else:
+                library = f"libLive2DCubismCore.{library_extensions[platform]}"
+            # Android packages the dependency once per ABI.
+            if platform == "android":
+                tags = [f"{platform}.{arch}" for arch in sorted(SUPPORTED_PLATFORM_ARCHS[platform])]
+            else:
+                tags = [platform]
+            for tag in tags:
+                lines.extend([f"{tag}={{", f'"bin/{library}": ""', "}"])
+
+    return "\n".join(lines) + "\n"
