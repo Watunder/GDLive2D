@@ -42,7 +42,8 @@ def link_static_cubism_core_library(env, dir):
         lib = _get_library(dir, platform, sdk, "libLive2DCubismCore.a")
     elif platform == "android":
         lib = _get_library(dir, platform, arch, "libLive2DCubismCore.a")
-        env.Append(LIBS=["log"])  # csmiPlatformDependentLogPrint invokes __android_log_print
+        # csmiPlatformDependentLogPrint invokes __android_log_print
+        env.Append(LIBS=["log"])
     else:
         raise ValueError("The Cubism SDK does not ship a static Cubism Core library for: " + platform)
 
@@ -115,7 +116,10 @@ def create_gdextension_config(plugin_name, static_cubism_core):
         if platform not in ("android", "ios"):
             targets = {"editor": "editor", **targets}
         # An xcframework holds every architecture in a single directory.
-        arch_suffixes = [""] if platform == "ios" else [f".{arch}" for arch in sorted(SUPPORTED_PLATFORM_ARCHS[platform])]
+        if platform == "ios":
+            arch_suffixes = [""]
+        else:
+            arch_suffixes = [f".{arch}" for arch in sorted(SUPPORTED_PLATFORM_ARCHS[platform])]
         for arch_suffix in arch_suffixes:
             lines.extend(
                 f'{platform}.{build_type}{arch_suffix}="bin/lib{plugin_name}.{platform}.'

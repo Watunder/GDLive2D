@@ -6,7 +6,11 @@ Import("env_modules")
 import glob
 import os
 
-from gdlive2d_methods import get_arch, link_shared_cubism_core_library, link_static_cubism_core_library
+from gdlive2d_methods import (
+    get_arch,
+    link_shared_cubism_core_library,
+    link_static_cubism_core_library,
+)
 
 CUBISM_FRAMEWORK_SRC_PATHS = (
     ".",
