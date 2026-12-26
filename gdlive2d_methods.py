@@ -84,19 +84,18 @@ def link_shared_cubism_core_library(env, dir):
 def create_gdextension_config(plugin_name, static_cubism_core):
     from config import SUPPORTED_PLATFORM_ARCHS
 
-    # Library file extension per platform; an xcframework is a directory.
+    # Library file extension per platform.
     library_extensions = {
         "windows": "dll",
         "linux": "so",
         "macos": "dylib",
         "android": "so",
-        "ios": "xcframework",
     }
 
-    platforms = list(SUPPORTED_PLATFORM_ARCHS)
+    supported_platforms = list(SUPPORTED_PLATFORM_ARCHS)
     if not static_cubism_core:
         # The Cubism SDK does not ship a shared Cubism Core library for ios.
-        platforms.remove("ios")
+        supported_platforms.remove("ios")
 
     lines = [
         "[configuration]",
@@ -109,8 +108,7 @@ def create_gdextension_config(plugin_name, static_cubism_core):
         "",
     ]
 
-    for platform in platforms:
-        extension = library_extensions[platform]
+    for platform in supported_platforms:
         targets = {"template_debug": "debug", "template_release": "release"}
         # Only desktop platforms provide an editor library.
         if platform not in ("android", "ios"):
@@ -118,8 +116,10 @@ def create_gdextension_config(plugin_name, static_cubism_core):
         # An xcframework holds every architecture in a single directory.
         if platform == "ios":
             arch_suffixes = [""]
+            extension = "xcframework"
         else:
             arch_suffixes = [f".{arch}" for arch in sorted(SUPPORTED_PLATFORM_ARCHS[platform])]
+            extension = library_extensions[platform]
         for arch_suffix in arch_suffixes:
             lines.extend(
                 f'{platform}.{build_type}{arch_suffix}="bin/lib{plugin_name}.{platform}.'
@@ -129,7 +129,7 @@ def create_gdextension_config(plugin_name, static_cubism_core):
 
     if not static_cubism_core:
         lines.extend(["", "[dependencies]", ""])
-        for platform in platforms:
+        for platform in supported_platforms:
             if platform == "windows":
                 library = "Live2DCubismCore.dll"
             else:
