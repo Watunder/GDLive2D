@@ -8,7 +8,7 @@ if len(sys.argv) < 2:
     print("Invalid usage of strip_scene_meta.py, it should be called with a path to one or multiple files.")
     sys.exit(1)
 
-# Scene and resource headers can carry a UID or a step count, and Godot 4.6 tags every node with a unique ID.
+# Strip UID, unique_id and load_steps from section headers only.
 HEADER = re.compile(r"^\[[a-z_]+\b")
 METADATA = re.compile(r' uid="uid://[^"]*"| unique_id=\d+| load_steps=\d+')
 
