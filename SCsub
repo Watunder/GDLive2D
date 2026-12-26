@@ -6,7 +6,11 @@ Import("env_modules")
 import glob
 import os
 
-from gdlive2d_methods import link_cubism_core_library
+from gdlive2d_methods import (
+    get_arch,
+    link_shared_cubism_core_library,
+    link_static_cubism_core_library,
+)
 
 CUBISM_FRAMEWORK_SRC_PATHS = (
     ".",
@@ -52,7 +56,29 @@ env_cubism_framework.disable_warnings()
 env_cubism_framework.add_source_files(thirdparty_obj, thirdparty_cubism_framework_sources)
 env.modules_sources += thirdparty_obj
 
-link_cubism_core_library(env, thirdparty_cubism_core_dir)
+if env["static_cubism_core"]:
+    link_static_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "lib"))
+else:
+    runtime = link_shared_cubism_core_library(env, os.path.join(thirdparty_cubism_core_dir, "dll"))
+    if env["platform"] == "android":
+        # Same gradle jniLibs dir as platform/android/SCsub uses for libc++_shared.so.
+        lib_arch_dir = get_arch(env["platform"], env["arch"])
+        if env.dev_build:
+            lib_type_dir = "dev"
+        elif env.debug_features:
+            if env.editor_build and env["store_release"]:
+                lib_type_dir = "release"
+            else:
+                lib_type_dir = "debug"
+        else:
+            lib_type_dir = "release"
+        lib_tools_dir = "tools/" if env.editor_build else ""
+        jni_libs_dir = "#platform/android/java/lib/libs/" + lib_tools_dir + lib_type_dir + "/"
+        thirdparty_obj += env.CommandNoCache(
+            jni_libs_dir + lib_arch_dir + "/" + os.path.basename(runtime), runtime, Copy("$TARGET", "$SOURCE")
+        )
+    else:
+        thirdparty_obj += env.Install(env.Dir("#bin"), runtime)
 
 # Godot source files
 
