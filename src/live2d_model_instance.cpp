@@ -848,9 +848,9 @@ bool Live2DModelInstance::_get(const StringName &p_name, Variant &r_ret) const {
 
 void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
 	p_list->push_back(PropertyInfo(Variant::NIL, "Model", PROPERTY_HINT_NONE, "Model/", PROPERTY_USAGE_GROUP));
-	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/Opacity", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
-	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/EyeBlink", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
-	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/LipSync", PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/Opacity", PROPERTY_HINT_RANGE, "0.0,1.0,0.001", PROPERTY_USAGE_EDITOR));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/EyeBlink", PROPERTY_HINT_RANGE, "0.0,1.0,0.001", PROPERTY_USAGE_EDITOR));
+	p_list->push_back(PropertyInfo(Variant::FLOAT, "Model/LipSync", PROPERTY_HINT_RANGE, "0.0,1.0,0.001", PROPERTY_USAGE_EDITOR));
 
 	p_list->push_back(PropertyInfo(Variant::NIL, "Parameter", PROPERTY_HINT_NONE, "Parameter/", PROPERTY_USAGE_GROUP));
 	for (const String &parameter_id : parameter_ids) {
@@ -860,12 +860,12 @@ void Live2DModelInstance::_get_property_list(List<PropertyInfo> *p_list) const {
 			user_model->get_model_parameter_range(parameter_id, min_v, max_v);
 		}
 		const String hint = vformat("%s,%s,0.001,or_less,or_greater", String::num_real(min_v), String::num_real(max_v));
-		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("Parameter/%s", parameter_id), PROPERTY_HINT_RANGE, hint));
+		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("Parameter/%s", parameter_id), PROPERTY_HINT_RANGE, hint, PROPERTY_USAGE_EDITOR));
 	}
 
 	p_list->push_back(PropertyInfo(Variant::NIL, "PartOpacity", PROPERTY_HINT_NONE, "PartOpacity/", PROPERTY_USAGE_GROUP));
 	for (const String &part_id : part_ids) {
-		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("PartOpacity/%s", part_id), PROPERTY_HINT_RANGE, "0.0,1.0,0.001"));
+		p_list->push_back(PropertyInfo(Variant::FLOAT, vformat("PartOpacity/%s", part_id), PROPERTY_HINT_RANGE, "0.0,1.0,0.001", PROPERTY_USAGE_EDITOR));
 	}
 }
 
