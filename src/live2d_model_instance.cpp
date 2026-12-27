@@ -85,6 +85,39 @@ void Live2DModelInstance::_update_model_properties() {
 	notify_property_list_changed();
 }
 
+void Live2DModelInstance::_ensure_setup() {
+	ERR_FAIL_COND(!user_model);
+
+	if (!setup_pending || model_entry_path.is_empty()) {
+		return;
+	}
+	setup_pending = false;
+
+	const String model_dir = model_entry_path.get_base_dir();
+
+	user_model->load_setting_json(model_entry_path);
+
+	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
+	ERR_FAIL_COND(!setting);
+
+	_setup_moc_file(model_dir);
+	ERR_FAIL_COND(!moc_file.is_valid());
+
+	_setup_textures(model_dir);
+	ERR_FAIL_COND(textures.is_empty());
+
+	user_model->setup_model(model_dir, moc_file->get_data());
+	ERR_FAIL_COND(!user_model->is_initialized());
+
+	_apply_model_settings();
+
+	_setup_pose_groups(model_dir);
+
+	_update_model_properties();
+
+	_create_renderer();
+}
+
 void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
 	pose_groups.clear();
 
@@ -145,6 +178,10 @@ void Live2DModelInstance::_notification(int p_what) {
 		case NOTIFICATION_PROCESS: {
 			ERR_BREAK(!user_model);
 
+			if (!user_model->is_initialized()) {
+				break;
+			}
+
 			_sync_viewport_configs();
 
 			const float delta = get_process_delta_time();
@@ -162,7 +199,7 @@ void Live2DModelInstance::_notification(int p_what) {
 			ERR_BREAK(!user_model);
 
 			if (!user_model->is_initialized()) {
-				return;
+				break;
 			}
 
 			Csm::CubismMatrix44 projection;
@@ -190,7 +227,7 @@ void Live2DModelInstance::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {
-			_sync_mask_viewport_enabled();
+			_ensure_setup();
 
 			if (!animation_player && !model_entry_path.is_empty()) {
 				animation_player = _find_animation_player();
@@ -198,6 +235,8 @@ void Live2DModelInstance::_notification(int p_what) {
 					_update_animation_player(model_entry_path.get_base_dir());
 				}
 			}
+
+			_sync_mask_viewport_enabled();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -419,17 +458,20 @@ void Live2DModelInstance::_create_renderer() {
 	ERR_FAIL_COND(!user_model);
 	ERR_FAIL_COND(!user_model->is_initialized());
 
-	const Vector2i defualt_mask_size = Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
+	Vector2i mask_size(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
+	if (mask_size_override != Vector2i()) {
+		mask_size = mask_size_override;
+	}
 	if (user_model->is_using_masking()) {
 		if (drawable_mask_group.is_empty()) {
-			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", defualt_mask_size);
+			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", mask_size);
 		}
 	} else if (!drawable_mask_group.is_empty()) {
 		drawable_mask_group.queue_free_last_viewport();
 	}
 	if (user_model->is_using_masking_for_offscreen()) {
 		if (offscreen_mask_group.is_empty()) {
-			offscreen_mask_group.add_viewport_to_node(this, "OffscreenMaskViewport", "OffscreenMaskCanvas", defualt_mask_size);
+			offscreen_mask_group.add_viewport_to_node(this, "OffscreenMaskViewport", "OffscreenMaskCanvas", mask_size);
 		}
 	} else if (!offscreen_mask_group.is_empty()) {
 		offscreen_mask_group.queue_free_last_viewport();
@@ -574,38 +616,15 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	}
 	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
 
-	user_model->load_setting_json(p_model_entry_path);
+	setup_pending = true;
+	model_entry_path = p_model_entry_path;
 
-	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
-	ERR_FAIL_COND(!setting);
-
-	const String model_dir = p_model_entry_path.get_base_dir();
-
-	_setup_moc_file(model_dir);
-	ERR_FAIL_COND(!moc_file.is_valid());
-
-	_setup_textures(model_dir);
-	ERR_FAIL_COND(textures.is_empty());
-
-	user_model->setup_model(model_dir, moc_file->get_data());
-	ERR_FAIL_COND(!user_model->is_initialized());
-
-	_apply_model_settings();
-
-	_setup_pose_groups(model_dir);
-
-	// The packed scene should already add the animation player and its library.
 	if (is_inside_tree()) {
-		_update_animation_player(model_dir);
+		_ensure_setup();
+		_update_animation_player(model_entry_path.get_base_dir());
 	}
 
-	_update_model_properties();
-
-	_create_renderer();
-
 	set_process(true);
-
-	model_entry_path = p_model_entry_path;
 }
 
 String Live2DModelInstance::get_model_entry() const {
@@ -648,17 +667,21 @@ void Live2DModelInstance::_apply_model_settings() {
 
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
-	ERR_FAIL_COND(!user_model);
-	ERR_FAIL_COND(!user_model->is_initialized());
+
+	mask_size_override = p_size;
+
+	if (!user_model || !user_model->is_initialized()) {
+		return;
+	}
 
 	if (drawable_mask_group.is_empty() && offscreen_mask_group.is_empty()) {
 		WARN_PRINT("[GDLive2D] Setting mask_size has no effect on a model without clipping masks.");
 	}
 
-	drawable_mask_group.set_viewport_size(p_size);
-	offscreen_mask_group.set_viewport_size(p_size);
+	drawable_mask_group.set_viewport_size(mask_size_override);
+	offscreen_mask_group.set_viewport_size(mask_size_override);
 
-	user_model->update_mask_size(p_size);
+	user_model->update_mask_size(mask_size_override);
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
