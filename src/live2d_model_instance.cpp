@@ -228,6 +228,7 @@ void Live2DModelInstance::_notification(int p_what) {
 
 		case NOTIFICATION_ENTER_TREE: {
 			_ensure_setup();
+			_sync_mask_viewport_enabled();
 
 			if (!animation_player && !model_entry_path.is_empty()) {
 				animation_player = _find_animation_player();
@@ -235,8 +236,6 @@ void Live2DModelInstance::_notification(int p_what) {
 					_update_animation_player(model_entry_path.get_base_dir());
 				}
 			}
-
-			_sync_mask_viewport_enabled();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
