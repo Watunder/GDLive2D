@@ -3,6 +3,9 @@
 #ifdef GDEXTENSION
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/animation_player.hpp>
+#include <godot_cpp/classes/audio_server.hpp>
+#include <godot_cpp/classes/audio_stream.hpp>
+#include <godot_cpp/classes/audio_stream_player.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/json.hpp>
@@ -21,11 +24,14 @@ using namespace godot;
 #include "core/io/resource_loader.h"
 #include "core/object/callable_method_pointer.h"
 #include "scene/animation/animation_player.h"
+#include "scene/audio/audio_stream_player.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/resources/animation_library.h"
 #include "scene/resources/packed_scene.h"
 #include "scene/resources/texture.h"
+#include "servers/audio/audio_stream.h"
+#include "servers/audio_server.h"
 #endif
 
 #include "live2d_expression.h"
@@ -111,6 +117,8 @@ void Live2DModelInstance::_ensure_setup() {
 
 	_apply_model_settings();
 
+	_setup_motion_sounds(model_dir);
+
 	_setup_pose_groups(model_dir);
 
 	_update_model_properties();
@@ -173,6 +181,46 @@ void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
 	}
 }
 
+void Live2DModelInstance::_setup_motion_sounds(const String &p_model_dir) {
+	motion_sounds.clear();
+
+	if (!user_model) {
+		return;
+	}
+
+	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
+	if (!setting) {
+		return;
+	}
+
+	for (Csm::csmInt32 i = 0; i < setting->GetMotionGroupCount(); ++i) {
+		const Csm::csmChar *group = setting->GetMotionGroupName(i);
+		const String group_name = String::utf8(group);
+		for (Csm::csmInt32 j = 0; j < setting->GetMotionCount(group); ++j) {
+			const String sound_file = String::utf8(setting->GetMotionSoundFileName(group, j));
+			if (sound_file.is_empty()) {
+				continue;
+			}
+
+			const String sound_path = p_model_dir.path_join(sound_file);
+
+#ifdef GDEXTENSION
+			Ref<Resource> res = ResourceLoader::get_singleton()->load(sound_path, "AudioStream");
+#elif defined(GODOT_MODULE)
+			Ref<Resource> res = ResourceLoader::load(sound_path, "AudioStream");
+#endif
+
+			const Ref<AudioStream> sound = res;
+			if (sound.is_null()) {
+				ERR_PRINT(String("[GDLive2D] Failed to load sound file: ") + sound_path);
+				continue;
+			}
+
+			motion_sounds[vformat("%s_%d", group_name, j)] = sound;
+		}
+	}
+}
+
 void Live2DModelInstance::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_PROCESS: {
@@ -186,6 +234,7 @@ void Live2DModelInstance::_notification(int p_what) {
 
 			const float delta = get_process_delta_time();
 			const bool motion_updated = animation_player != nullptr && animation_player->is_playing();
+			_update_model_lip_sync();
 			user_model->update_model_parameters(delta, motion_updated);
 
 			user_model->update_model_state();
@@ -236,6 +285,11 @@ void Live2DModelInstance::_notification(int p_what) {
 					_update_animation_player(model_entry_path.get_base_dir());
 				}
 			}
+			_ensure_voice_player();
+		} break;
+
+		case NOTIFICATION_EXIT_TREE: {
+			_stop_motion_sound();
 		} break;
 
 		case NOTIFICATION_VISIBILITY_CHANGED: {
@@ -264,6 +318,12 @@ void Live2DModelInstance::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("get_drag_position"), &Live2DModelInstance::get_drag_position);
 
 	ClassDB::bind_method(D_METHOD("hit_test", "hit_area_name", "local_position"), &Live2DModelInstance::hit_test);
+
+	ClassDB::bind_method(D_METHOD("set_lip_sync_value", "value"), &Live2DModelInstance::set_lip_sync_value);
+	ClassDB::bind_method(D_METHOD("get_lip_sync_value"), &Live2DModelInstance::get_lip_sync_value);
+
+	ClassDB::bind_method(D_METHOD("set_lip_sync_weight", "weight"), &Live2DModelInstance::set_lip_sync_weight);
+	ClassDB::bind_method(D_METHOD("get_lip_sync_weight"), &Live2DModelInstance::get_lip_sync_weight);
 
 	ADD_PROPERTY(PropertyInfo(Variant::STRING, "model_entry", PROPERTY_HINT_FILE_PATH, "*.model3.json"), "set_model_entry", "get_model_entry");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "model_settings", PROPERTY_HINT_RESOURCE_TYPE, "Live2DModelSettings"), "set_model_settings", "get_model_settings");
@@ -361,6 +421,8 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	}
 	ERR_FAIL_COND(!animation_player);
 
+	_ensure_voice_player();
+
 	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
 	ERR_FAIL_COND(!setting);
 
@@ -419,6 +481,87 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	animation_player->set_active(was_active);
 	// HACK: Clear the stale autoplay name of the replaced library; setting it while the player is in the scene warns but still applies.
 	animation_player->set_autoplay(String());
+}
+
+AudioStreamPlayer *Live2DModelInstance::_ensure_voice_player() {
+	if (voice_player) {
+		return voice_player;
+	}
+
+	static const StringName voice_player_name = "VoicePlayer";
+
+	voice_player = Object::cast_to<AudioStreamPlayer>(get_node_or_null(NodePath(voice_player_name)));
+	if (voice_player) {
+		return voice_player;
+	}
+
+	if (!animation_player) {
+		return nullptr;
+	}
+	// Share the AnimationPlayer owner so the node is packed with the model scene.
+	Node *owner = animation_player->get_owner();
+
+	voice_player = memnew(AudioStreamPlayer);
+	voice_player->set_name(voice_player_name);
+	add_child(voice_player);
+
+	if (owner) {
+		voice_player->set_owner(owner);
+	}
+
+	return voice_player;
+}
+
+void Live2DModelInstance::_play_motion_sound(const StringName &p_animation_name) {
+	const Ref<AudioStream> *sound = motion_sounds.getptr(p_animation_name);
+	if (!sound || sound->is_null() || !voice_player) {
+		return;
+	}
+
+	voice_player->set_stream(*sound);
+	voice_player->play();
+}
+
+void Live2DModelInstance::_stop_motion_sound() {
+	lip_sync_meter.reset();
+
+	if (voice_player) {
+		voice_player->stop();
+	}
+
+	if (user_model) {
+		user_model->set_model_lip_sync_value(0.0f);
+	}
+}
+
+void Live2DModelInstance::_update_model_lip_sync() {
+	ERR_FAIL_COND(!user_model);
+
+	if (!voice_player) {
+		return;
+	}
+
+	const Ref<AudioStream> playing = voice_player->is_playing() ? voice_player->get_stream() : Ref<AudioStream>();
+
+	double time = 0.0;
+	if (playing.is_valid()) {
+		AudioServer *server = AudioServer::get_singleton();
+		time = voice_player->get_playback_position() + server->get_time_since_last_mix() - server->get_output_latency();
+		time = time > 0.0 ? time : 0.0;
+	}
+
+	float rms = 0.0f;
+	switch (lip_sync_meter.update(playing, time, rms)) {
+		case PlaybackRmsMeter::CLEARED:
+			user_model->set_model_lip_sync_value(0.0f);
+			break;
+		case PlaybackRmsMeter::MEASURED:
+			user_model->set_model_lip_sync_value(rms);
+			break;
+		case PlaybackRmsMeter::IDLE:
+			// An idle channel must not overwrite values set by script.
+			break;
+	}
 }
 
 Size2 Live2DModelInstance::_get_screen_size() const {
@@ -715,6 +858,28 @@ bool Live2DModelInstance::hit_test(const String &p_hit_area_name, const Vector2 
 	}
 
 	return user_model->hit_test(p_hit_area_name, p_local_position);
+}
+
+void Live2DModelInstance::set_lip_sync_value(float p_value) {
+	if (!user_model) {
+		return;
+	}
+	user_model->set_model_lip_sync_value(p_value);
+}
+
+float Live2DModelInstance::get_lip_sync_value() const {
+	return user_model ? user_model->get_model_lip_sync_value() : 0.0f;
+}
+
+void Live2DModelInstance::set_lip_sync_weight(float p_weight) {
+	if (!user_model) {
+		return;
+	}
+	user_model->set_model_lip_sync_weight(p_weight);
+}
+
+float Live2DModelInstance::get_lip_sync_weight() const {
+	return user_model ? user_model->get_model_lip_sync_weight() : 0.0f;
 }
 
 Rect2 Live2DModelInstance::get_local_rect() const {

@@ -29,6 +29,9 @@ void Live2DModelController::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_loop_groups", "groups"), &Live2DModelController::set_loop_groups);
 	ClassDB::bind_method(D_METHOD("get_loop_groups"), &Live2DModelController::get_loop_groups);
 
+	ClassDB::bind_method(D_METHOD("set_motion_sound_enabled", "enabled"), &Live2DModelController::set_motion_sound_enabled);
+	ClassDB::bind_method(D_METHOD("get_motion_sound_enabled"), &Live2DModelController::get_motion_sound_enabled);
+
 	ClassDB::bind_method(D_METHOD("play_expression", "name"), &Live2DModelController::play_expression);
 	ClassDB::bind_method(D_METHOD("stop_expression"), &Live2DModelController::stop_expression);
 
@@ -37,6 +40,7 @@ void Live2DModelController::_bind_methods() {
 
 	ADD_PROPERTY(PropertyInfo(Variant::NODE_PATH, "model_path"), "set_model_path", "get_model_path");
 	ADD_PROPERTY(PropertyInfo(Variant::PACKED_STRING_ARRAY, "loop_groups"), "set_loop_groups", "get_loop_groups");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "motion_sound_enabled"), "set_motion_sound_enabled", "get_motion_sound_enabled");
 }
 
 bool Live2DModelController::_set(const StringName &p_name, const Variant &p_value) {
@@ -168,6 +172,24 @@ void Live2DModelController::set_loop_groups(const PackedStringArray &p_groups) {
 	motion->set_loop_mode(loop ? Animation::LOOP_LINEAR : Animation::LOOP_NONE);
 }
 
+void Live2DModelController::set_motion_sound_enabled(bool p_enabled) {
+	if (motion_sound_enabled == p_enabled) {
+		return;
+	}
+	motion_sound_enabled = p_enabled;
+
+	if (!motion_sound_enabled) {
+		Live2DModelInstance *model = _get_model();
+		if (model) {
+			model->_stop_motion_sound();
+		}
+	}
+}
+
+bool Live2DModelController::get_motion_sound_enabled() const {
+	return motion_sound_enabled;
+}
+
 PackedStringArray Live2DModelController::get_loop_groups() const {
 	return loop_groups;
 }
@@ -268,6 +290,10 @@ void Live2DModelController::play_motion(const StringName &p_name, double p_custo
 	const double custom_blend = _is_greater_or_equal_approx(p_custom_blend, 0.0) ? p_custom_blend : motion->get_fade_in_time();
 	model->animation_player->play(p_name, custom_blend);
 
+	if (motion_sound_enabled) {
+		model->_play_motion_sound(p_name);
+	}
+
 	notify_property_list_changed();
 }
 
@@ -278,6 +304,10 @@ void Live2DModelController::stop_motion() {
 	}
 
 	model->animation_player->stop(true);
+
+	if (motion_sound_enabled) {
+		model->_stop_motion_sound();
+	}
 
 	notify_property_list_changed();
 }
