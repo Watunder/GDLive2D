@@ -595,10 +595,7 @@ void Live2DModelInstance::_create_renderer() {
 	ERR_FAIL_COND(!user_model);
 	ERR_FAIL_COND(!user_model->is_initialized());
 
-	Vector2i mask_size(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
-	if (mask_size_override != Vector2i()) {
-		mask_size = mask_size_override;
-	}
+	Vector2i mask_size = get_mask_size();
 	if (user_model->is_using_masking()) {
 		if (drawable_mask_group.is_empty()) {
 			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", mask_size);
@@ -656,7 +653,7 @@ void Live2DModelInstance::_create_renderer() {
 	}
 
 	user_model->create_renderer(render_context);
-	user_model->update_mask_size(get_mask_size());
+	user_model->update_mask_size(mask_size);
 	_sync_mask_viewport_enabled();
 }
 
@@ -824,6 +821,9 @@ void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
+	if (mask_size_override != Vector2i()) {
+		return mask_size_override;
+	}
 	if (!drawable_mask_group.is_empty()) {
 		return drawable_mask_group.get_viewport_size();
 	}
@@ -831,7 +831,7 @@ Vector2i Live2DModelInstance::get_mask_size() const {
 		return offscreen_mask_group.get_viewport_size();
 	}
 
-	return Vector2i(2, 2);
+	return Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
 }
 
 void Live2DModelInstance::set_drag_position(const Vector2 &p_position) {
