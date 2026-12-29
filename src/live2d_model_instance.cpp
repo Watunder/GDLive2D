@@ -538,11 +538,8 @@ void Live2DModelInstance::_stop_motion_sound() {
 void Live2DModelInstance::_update_model_lip_sync() {
 	ERR_FAIL_COND(!user_model);
 
-	if (!voice_player) {
-		return;
-	}
-
-	const Ref<AudioStream> playing = voice_player->is_playing() ? voice_player->get_stream() : Ref<AudioStream>();
+	const bool driving = voice_player && voice_player->is_playing();
+	const Ref<AudioStream> playing = driving ? voice_player->get_stream() : Ref<AudioStream>();
 
 	double time = 0.0;
 	if (playing.is_valid()) {

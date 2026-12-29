@@ -155,6 +155,7 @@ void Live2DUserModel::release_model() {
 	eye_blink_ids.clear();
 
 	lip_sync_scale = 1.0f;
+	lip_sync_value = 0.0f;
 	lip_sync_ids.clear();
 
 	if (pose) {
