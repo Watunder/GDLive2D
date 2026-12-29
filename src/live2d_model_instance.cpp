@@ -331,6 +331,10 @@ void Live2DModelInstance::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "drag_position", PROPERTY_HINT_RANGE, "-1,1,0.01"), "set_drag_position", "get_drag_position");
 	ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "moc_file", PROPERTY_HINT_RESOURCE_TYPE, "Live2DMocFile", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "", "get_moc_file");
 	ADD_PROPERTY(PropertyInfo(Variant::ARRAY, "textures", PROPERTY_HINT_ARRAY_TYPE, "Texture2D", PROPERTY_USAGE_DEFAULT | PROPERTY_USAGE_READ_ONLY), "", "get_textures");
+
+	ADD_GROUP("Debug", "debug_");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "debug_lip_sync_value", PROPERTY_HINT_RANGE, "0,1,0.01", PROPERTY_USAGE_EDITOR), "set_lip_sync_value", "get_lip_sync_value");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "debug_lip_sync_weight", PROPERTY_HINT_RANGE, "0,1,0.01", PROPERTY_USAGE_EDITOR), "set_lip_sync_weight", "get_lip_sync_weight");
 }
 
 void Live2DModelInstance::_setup_moc_file(const String &p_model_dir) {
@@ -861,7 +865,10 @@ void Live2DModelInstance::set_lip_sync_value(float p_value) {
 }
 
 float Live2DModelInstance::get_lip_sync_value() const {
-	return user_model ? user_model->get_model_lip_sync_value() : 0.0f;
+	if (!user_model) {
+		return 0.0f;
+	}
+	return user_model->get_model_lip_sync_value();
 }
 
 void Live2DModelInstance::set_lip_sync_weight(float p_weight) {
@@ -872,7 +879,10 @@ void Live2DModelInstance::set_lip_sync_weight(float p_weight) {
 }
 
 float Live2DModelInstance::get_lip_sync_weight() const {
-	return user_model ? user_model->get_model_lip_sync_weight() : 0.0f;
+	if (!user_model) {
+		return 0.0f;
+	}
+	return user_model->get_model_lip_sync_weight();
 }
 
 Rect2 Live2DModelInstance::get_local_rect() const {
