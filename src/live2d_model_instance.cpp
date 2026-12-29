@@ -92,41 +92,32 @@ void Live2DModelInstance::_update_model_properties() {
 }
 
 void Live2DModelInstance::_ensure_setup() {
-	ERR_FAIL_COND(!user_model);
-
 	if (!setup_pending || model_entry_path.is_empty()) {
 		return;
 	}
 
-	if (_build_model()) {
-		setup_pending = false;
-	}
-}
-
-bool Live2DModelInstance::_build_model() {
-	const String model_dir = model_entry_path.get_base_dir();
+	ERR_FAIL_COND(!user_model);
 
 	user_model->load_setting_json(model_entry_path);
 
-	if (!user_model->get_setting_json()) {
+	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
+	if (!setting) {
 		ERR_PRINT(vformat("[GDLive2D] Failed to load model setting: %s", model_entry_path));
-		return false;
+		return;
 	}
+
+	const String model_dir = model_entry_path.get_base_dir();
 
 	_setup_moc_file(model_dir);
-	if (!moc_file.is_valid()) {
-		return false;
-	}
+	ERR_FAIL_COND(!moc_file.is_valid());
 
 	_setup_textures(model_dir);
-	if (textures.is_empty()) {
-		return false;
-	}
+	ERR_FAIL_COND(textures.is_empty());
 
 	user_model->setup_model(model_dir, moc_file->get_data());
 	if (!user_model->is_initialized()) {
 		ERR_PRINT(vformat("[GDLive2D] Failed to initialize model: %s", model_entry_path));
-		return false;
+		return;
 	}
 
 	_apply_model_settings();
@@ -139,7 +130,7 @@ bool Live2DModelInstance::_build_model() {
 
 	_create_renderer();
 
-	return true;
+	setup_pending = false;
 }
 
 void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
@@ -762,12 +753,11 @@ bool Live2DModelInstance::_edit_use_rect() const {
 #endif
 
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
-	ERR_FAIL_COND(!user_model);
+	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
 
 	if (p_model_entry_path == model_entry_path && user_model->is_initialized()) {
 		return;
 	}
-	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
 
 	setup_pending = true;
 	model_entry_path = p_model_entry_path;
@@ -1088,18 +1078,22 @@ Ref<PackedScene> Live2DModelInstance::create_packed_scene(const String &p_model_
 	Live2DModelInstance *instance = memnew(Live2DModelInstance);
 	instance->set_name(p_model_entry_path.get_base_dir().get_file());
 
-	// Pack the animation player and its library.
+	// Pack the animation player and the voice player.
 	if (p_model_entry_path.ends_with(".model3.json")) {
 		instance->user_model->load_setting_json(p_model_entry_path);
-		if (instance->user_model->get_setting_json()) {
-			instance->_update_animation_player(p_model_entry_path.get_base_dir());
-			instance->_update_voice_player();
-			instance->set_model_entry(p_model_entry_path);
+		if (!instance->user_model->get_setting_json()) {
+			memdelete(instance);
+			ERR_PRINT(vformat("[GDLive2D] Failed to load model setting: %s", p_model_entry_path));
+			return Ref<PackedScene>();
 		}
+
+		instance->_update_animation_player(p_model_entry_path.get_base_dir());
+		instance->_update_voice_player();
+		instance->model_entry_path = p_model_entry_path;
 	}
 
 	// Refuse to pack hollow scenes.
-	if (instance->get_model_entry().is_empty()) {
+	if (instance->model_entry_path.is_empty()) {
 		memdelete(instance);
 		ERR_PRINT(String("[GDLive2D] Failed to pack scene for: ") + p_model_entry_path);
 		return Ref<PackedScene>();
