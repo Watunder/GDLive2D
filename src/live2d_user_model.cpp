@@ -155,6 +155,7 @@ void Live2DUserModel::release_model() {
 	eye_blink_ids.clear();
 
 	lip_sync_scale = 1.0f;
+	lip_sync_value = 0.0f;
 	lip_sync_ids.clear();
 
 	if (pose) {
@@ -390,9 +391,10 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 		physics->Evaluate(model, dt);
 	}
 	// CubismUpdateOrder_LipSync
-	if (lip_sync_scale < 1.0f) {
+	if (true) {
+		// Scalar rms lip-sync only for now.
 		for (const Csm::CubismId *id : lip_sync_ids) {
-			model->SetParameterValue(id, model->GetParameterValue(id) * lip_sync_scale);
+			model->AddParameterValue(id, lip_sync_value * lip_sync_scale, lip_sync_weight);
 		}
 	}
 	// CubismUpdateOrder_Pose
@@ -532,6 +534,22 @@ void Live2DUserModel::set_model_lip_sync_scale(float p_scale) {
 
 float Live2DUserModel::get_model_lip_sync_scale() const {
 	return lip_sync_scale;
+}
+
+void Live2DUserModel::set_model_lip_sync_value(float p_value) {
+	lip_sync_value = CLAMP(p_value, 0.0f, 1.0f);
+}
+
+float Live2DUserModel::get_model_lip_sync_value() const {
+	return lip_sync_value;
+}
+
+void Live2DUserModel::set_model_lip_sync_weight(float p_weight) {
+	lip_sync_weight = CLAMP(p_weight, 0.0f, 1.0f);
+}
+
+float Live2DUserModel::get_model_lip_sync_weight() const {
+	return lip_sync_weight;
 }
 
 float Live2DUserModel::get_model_parameter_value(const String &p_parameter_id) const {

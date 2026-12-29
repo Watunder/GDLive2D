@@ -118,6 +118,8 @@ private:
 	Vector<const Csm::CubismId *> eye_blink_ids;
 
 	float lip_sync_scale = 1.0f;
+	float lip_sync_value = 0.0f;
+	float lip_sync_weight = 0.8f;
 	Vector<const Csm::CubismId *> lip_sync_ids;
 
 	Csm::CubismModelUserData *model_user_data = nullptr;
@@ -185,6 +187,12 @@ public:
 
 	void set_model_lip_sync_scale(float p_scale);
 	float get_model_lip_sync_scale() const;
+
+	void set_model_lip_sync_value(float p_value);
+	float get_model_lip_sync_value() const;
+
+	void set_model_lip_sync_weight(float p_weight);
+	float get_model_lip_sync_weight() const;
 
 	//==============================================================================
 

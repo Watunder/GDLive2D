@@ -21,6 +21,7 @@ class Live2DModelController : public Node {
 private:
 	NodePath model_path;
 	PackedStringArray loop_groups = { "Idle" };
+	bool motion_sound_enabled = true;
 
 	Live2DModelInstance *_get_model() const;
 
@@ -38,6 +39,9 @@ public:
 
 	void set_loop_groups(const PackedStringArray &p_groups);
 	PackedStringArray get_loop_groups() const;
+
+	void set_motion_sound_enabled(bool p_enabled);
+	bool get_motion_sound_enabled() const;
 
 	void play_expression(const StringName &p_name);
 	void stop_expression();
