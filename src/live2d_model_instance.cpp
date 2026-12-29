@@ -524,14 +524,8 @@ void Live2DModelInstance::_play_motion_sound(const StringName &p_animation_name)
 }
 
 void Live2DModelInstance::_stop_motion_sound() {
-	lip_sync_meter.reset();
-
 	if (voice_player) {
 		voice_player->stop();
-	}
-
-	if (user_model) {
-		user_model->set_model_lip_sync_value(0.0f);
 	}
 }
 
@@ -760,6 +754,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	model_entry_path = p_model_entry_path;
 
 	if (is_inside_tree()) {
+		_stop_motion_sound();
 		_ensure_setup();
 		_update_animation_player(model_entry_path.get_base_dir());
 		_update_voice_player();

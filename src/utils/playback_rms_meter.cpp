@@ -28,7 +28,12 @@ PlaybackRmsMeter::Result PlaybackRmsMeter::update(const Ref<AudioStream> &p_stre
 		_start(p_stream, p_time);
 		last_rms = 0.0f;
 		r_rms = 0.0f;
-		return CLEARED;
+		// A stream without a playback cannot be metered; stay idle instead of reporting zeros.
+		return playback.is_valid() ? CLEARED : IDLE;
+	}
+
+	if (playback.is_null()) {
+		return IDLE;
 	}
 
 	// Jitter must not rewind the meter.

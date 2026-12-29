@@ -305,9 +305,7 @@ void Live2DModelController::stop_motion() {
 
 	model->animation_player->stop(true);
 
-	if (motion_sound_enabled) {
-		model->_stop_motion_sound();
-	}
+	model->_stop_motion_sound();
 
 	notify_property_list_changed();
 }
