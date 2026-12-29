@@ -285,7 +285,7 @@ void Live2DModelInstance::_notification(int p_what) {
 					_update_animation_player(model_entry_path.get_base_dir());
 				}
 			}
-			_ensure_voice_player();
+			_update_voice_player();
 		} break;
 
 		case NOTIFICATION_EXIT_TREE: {
@@ -421,8 +421,6 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	}
 	ERR_FAIL_COND(!animation_player);
 
-	_ensure_voice_player();
-
 	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
 	ERR_FAIL_COND(!setting);
 
@@ -483,33 +481,36 @@ void Live2DModelInstance::_update_animation_player(const String &p_model_dir) {
 	animation_player->set_autoplay(String());
 }
 
-AudioStreamPlayer *Live2DModelInstance::_ensure_voice_player() {
-	if (voice_player) {
-		return voice_player;
+AudioStreamPlayer *Live2DModelInstance::_find_voice_player() const {
+	const int32_t child_count = get_child_count();
+	for (int32_t i = 0; i < child_count; ++i) {
+		AudioStreamPlayer *player = Object::cast_to<AudioStreamPlayer>(get_child(i));
+		if (player) {
+			return player;
+		}
 	}
+	return nullptr;
+}
 
-	static const StringName voice_player_name = "VoicePlayer";
-
-	voice_player = Object::cast_to<AudioStreamPlayer>(get_node_or_null(NodePath(voice_player_name)));
+void Live2DModelInstance::_update_voice_player() {
+	voice_player = _find_voice_player();
 	if (voice_player) {
-		return voice_player;
+		return;
 	}
 
 	if (!animation_player) {
-		return nullptr;
+		return;
 	}
 	// Share the AnimationPlayer owner so the node is packed with the model scene.
 	Node *owner = animation_player->get_owner();
 
 	voice_player = memnew(AudioStreamPlayer);
-	voice_player->set_name(voice_player_name);
+	voice_player->set_name("VoicePlayer");
 	add_child(voice_player);
 
 	if (owner) {
 		voice_player->set_owner(owner);
 	}
-
-	return voice_player;
 }
 
 void Live2DModelInstance::_play_motion_sound(const StringName &p_animation_name) {
@@ -764,6 +765,7 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	if (is_inside_tree()) {
 		_ensure_setup();
 		_update_animation_player(model_entry_path.get_base_dir());
+		_update_voice_player();
 	}
 
 	set_process(true);
@@ -1061,6 +1063,7 @@ Ref<PackedScene> Live2DModelInstance::create_packed_scene(const String &p_model_
 		instance->user_model->load_setting_json(p_model_entry_path);
 		if (instance->user_model->get_setting_json()) {
 			instance->_update_animation_player(p_model_entry_path.get_base_dir());
+			instance->_update_voice_player();
 			instance->model_entry_path = p_model_entry_path;
 		}
 	}

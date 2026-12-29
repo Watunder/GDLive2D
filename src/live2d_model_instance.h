@@ -78,7 +78,8 @@ private:
 	AnimationPlayer *_find_animation_player() const;
 	void _update_animation_player(const String &p_model_dir);
 
-	AudioStreamPlayer *_ensure_voice_player();
+	AudioStreamPlayer *_find_voice_player() const;
+	void _update_voice_player();
 
 	void _play_motion_sound(const StringName &p_animation_name);
 	void _stop_motion_sound();
