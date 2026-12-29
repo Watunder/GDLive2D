@@ -318,6 +318,9 @@ void Live2DModelInstance::_notification(int p_what) {
 }
 
 void Live2DModelInstance::_bind_methods() {
+	// HACK: EditorProperty::update_editor_property_status() looks it up by name to display the warning.
+	ClassDB::bind_method(D_METHOD("_get_property_warning", "name"), &Live2DModelInstance::_get_property_warning);
+
 	ClassDB::bind_method(D_METHOD("set_model_entry", "model_entry"), &Live2DModelInstance::set_model_entry);
 	ClassDB::bind_method(D_METHOD("get_model_entry"), &Live2DModelInstance::get_model_entry);
 
@@ -1059,6 +1062,16 @@ void Live2DModelInstance::_validate_property(PropertyInfo &p_property) const {
 	if (p_property.name == mesh_name || p_property.name == texture_name) {
 		p_property.usage = PROPERTY_USAGE_NONE;
 	}
+}
+
+String Live2DModelInstance::_get_property_warning(const StringName &p_name) const {
+	const String key = p_name;
+
+	if (key.begins_with("debug_") || key.begins_with("Model/") || key.begins_with("Parameter/") || key.begins_with("PartOpacity/")) {
+		return "Runtime value is not saved with the scene.";
+	}
+
+	return String();
 }
 
 Live2DModelInstance::Live2DModelInstance() {
