@@ -97,23 +97,37 @@ void Live2DModelInstance::_ensure_setup() {
 	if (!setup_pending || model_entry_path.is_empty()) {
 		return;
 	}
-	setup_pending = false;
 
+	if (_build_model()) {
+		setup_pending = false;
+	}
+}
+
+bool Live2DModelInstance::_build_model() {
 	const String model_dir = model_entry_path.get_base_dir();
 
 	user_model->load_setting_json(model_entry_path);
 
-	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
-	ERR_FAIL_COND(!setting);
+	if (!user_model->get_setting_json()) {
+		ERR_PRINT(vformat("[GDLive2D] Failed to load model setting: %s", model_entry_path));
+		return false;
+	}
 
 	_setup_moc_file(model_dir);
-	ERR_FAIL_COND(!moc_file.is_valid());
+	if (!moc_file.is_valid()) {
+		return false;
+	}
 
 	_setup_textures(model_dir);
-	ERR_FAIL_COND(textures.is_empty());
+	if (textures.is_empty()) {
+		return false;
+	}
 
 	user_model->setup_model(model_dir, moc_file->get_data());
-	ERR_FAIL_COND(!user_model->is_initialized());
+	if (!user_model->is_initialized()) {
+		ERR_PRINT(vformat("[GDLive2D] Failed to initialize model: %s", model_entry_path));
+		return false;
+	}
 
 	_apply_model_settings();
 
@@ -124,6 +138,8 @@ void Live2DModelInstance::_ensure_setup() {
 	_update_model_properties();
 
 	_create_renderer();
+
+	return true;
 }
 
 void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
@@ -745,7 +761,7 @@ bool Live2DModelInstance::_edit_use_rect() const {
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 	ERR_FAIL_COND(!user_model);
 
-	if (p_model_entry_path == model_entry_path) {
+	if (p_model_entry_path == model_entry_path && user_model->is_initialized()) {
 		return;
 	}
 	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
@@ -1065,7 +1081,7 @@ Ref<PackedScene> Live2DModelInstance::create_packed_scene(const String &p_model_
 		if (instance->user_model->get_setting_json()) {
 			instance->_update_animation_player(p_model_entry_path.get_base_dir());
 			instance->_update_voice_player();
-			instance->model_entry_path = p_model_entry_path;
+			instance->set_model_entry(p_model_entry_path);
 		}
 	}
 

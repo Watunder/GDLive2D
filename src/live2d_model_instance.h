@@ -91,6 +91,7 @@ private:
 	void _apply_model_settings();
 
 	void _ensure_setup();
+	bool _build_model();
 
 	Size2 _get_screen_size() const;
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
