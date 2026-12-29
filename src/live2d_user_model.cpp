@@ -392,7 +392,7 @@ void Live2DUserModel::update_model_parameters(float p_delta_time, bool p_motion_
 	}
 	// CubismUpdateOrder_LipSync
 	if (true) {
-		// Scalar rms lip sync only for now.
+		// Scalar rms lip-sync only for now.
 		for (const Csm::CubismId *id : lip_sync_ids) {
 			model->AddParameterValue(id, lip_sync_value * lip_sync_scale, lip_sync_weight);
 		}

@@ -12,8 +12,8 @@ using namespace godot;
 struct PlaybackRmsMeter {
 public:
 	enum Result {
-		IDLE, // Nothing is playing, so keep the current value.
-		CLEARED, // No samples this frame, so drive zero.
+		IDLE, // Nothing to meter, so keep the current value.
+		CLEARED, // The stream just ended or (re)started, so drive zero until the next measurement.
 		MEASURED, // r_rms holds the current rms, held across frames without new samples.
 	};
 

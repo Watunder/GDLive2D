@@ -501,7 +501,7 @@ void Live2DModelInstance::_update_voice_player() {
 	if (!animation_player) {
 		return;
 	}
-	// Share the AnimationPlayer owner so the node is packed with the model scene.
+	// Reuse the AnimationPlayer owner so both nodes belong to the same scene.
 	Node *owner = animation_player->get_owner();
 
 	voice_player = memnew(AudioStreamPlayer);
@@ -551,7 +551,6 @@ void Live2DModelInstance::_update_model_lip_sync() {
 			user_model->set_model_lip_sync_value(rms);
 			break;
 		case PlaybackRmsMeter::IDLE:
-			// An idle channel must not overwrite values set by script.
 			break;
 	}
 }
