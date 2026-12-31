@@ -57,9 +57,9 @@ private:
 
 	Ref<Live2DModelSettings> model_settings;
 
-	Vector2i mask_size_override;
+	Vector2i configured_mask_size;
 
-	bool setup_pending = false;
+	bool model_setup_pending = false;
 	String model_entry_path;
 	Vector2 drag_position;
 
@@ -90,7 +90,7 @@ private:
 
 	void _apply_model_settings();
 
-	void _ensure_setup();
+	void _ensure_model_setup();
 
 	Size2 _get_screen_size() const;
 	void _update_projection(Csm::CubismMatrix44 &r_projection);
@@ -119,6 +119,8 @@ protected:
 	bool _get(const StringName &p_name, Variant &r_ret) const;
 	void _get_property_list(List<PropertyInfo> *p_list) const;
 	void _validate_property(PropertyInfo &p_property) const;
+
+	String _get_property_warning(const StringName &p_name) const;
 
 public:
 	void set_model_entry(const String &p_model_entry_path);

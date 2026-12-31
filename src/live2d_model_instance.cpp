@@ -91,20 +91,22 @@ void Live2DModelInstance::_update_model_properties() {
 	notify_property_list_changed();
 }
 
-void Live2DModelInstance::_ensure_setup() {
-	ERR_FAIL_COND(!user_model);
-
-	if (!setup_pending || model_entry_path.is_empty()) {
+void Live2DModelInstance::_ensure_model_setup() {
+	if (!model_setup_pending) {
 		return;
 	}
-	setup_pending = false;
 
-	const String model_dir = model_entry_path.get_base_dir();
+	ERR_FAIL_COND(!user_model);
 
 	user_model->load_setting_json(model_entry_path);
 
 	Csm::CubismModelSettingJson *setting = user_model->get_setting_json();
-	ERR_FAIL_COND(!setting);
+	if (!setting) {
+		ERR_PRINT(vformat("[GDLive2D] Failed to load model setting: %s", model_entry_path));
+		return;
+	}
+
+	const String model_dir = model_entry_path.get_base_dir();
 
 	_setup_moc_file(model_dir);
 	ERR_FAIL_COND(!moc_file.is_valid());
@@ -113,7 +115,10 @@ void Live2DModelInstance::_ensure_setup() {
 	ERR_FAIL_COND(textures.is_empty());
 
 	user_model->setup_model(model_dir, moc_file->get_data());
-	ERR_FAIL_COND(!user_model->is_initialized());
+	if (!user_model->is_initialized()) {
+		ERR_PRINT(vformat("[GDLive2D] Failed to initialize model: %s", model_entry_path));
+		return;
+	}
 
 	_apply_model_settings();
 
@@ -124,6 +129,8 @@ void Live2DModelInstance::_ensure_setup() {
 	_update_model_properties();
 
 	_create_renderer();
+
+	model_setup_pending = false;
 }
 
 void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
@@ -276,7 +283,7 @@ void Live2DModelInstance::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {
-			_ensure_setup();
+			_ensure_model_setup();
 			_sync_mask_viewport_enabled();
 
 			if (!animation_player && !model_entry_path.is_empty()) {
@@ -302,6 +309,9 @@ void Live2DModelInstance::_notification(int p_what) {
 }
 
 void Live2DModelInstance::_bind_methods() {
+	// HACK: EditorProperty::update_editor_property_status() looks it up by name to display the warning.
+	ClassDB::bind_method(D_METHOD("_get_property_warning", "name"), &Live2DModelInstance::_get_property_warning);
+
 	ClassDB::bind_method(D_METHOD("set_model_entry", "model_entry"), &Live2DModelInstance::set_model_entry);
 	ClassDB::bind_method(D_METHOD("get_model_entry"), &Live2DModelInstance::get_model_entry);
 
@@ -595,10 +605,7 @@ void Live2DModelInstance::_create_renderer() {
 	ERR_FAIL_COND(!user_model);
 	ERR_FAIL_COND(!user_model->is_initialized());
 
-	Vector2i mask_size(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
-	if (mask_size_override != Vector2i()) {
-		mask_size = mask_size_override;
-	}
+	Vector2i mask_size = get_mask_size();
 	if (user_model->is_using_masking()) {
 		if (drawable_mask_group.is_empty()) {
 			drawable_mask_group.add_viewport_to_node(this, "DrawableMaskViewport", "DrawableMaskCanvas", mask_size);
@@ -656,7 +663,7 @@ void Live2DModelInstance::_create_renderer() {
 	}
 
 	user_model->create_renderer(render_context);
-	user_model->update_mask_size(get_mask_size());
+	user_model->update_mask_size(mask_size);
 	_sync_mask_viewport_enabled();
 }
 
@@ -746,19 +753,18 @@ bool Live2DModelInstance::_edit_use_rect() const {
 #endif
 
 void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
-	ERR_FAIL_COND(!user_model);
-
-	if (p_model_entry_path == model_entry_path) {
-		return;
-	}
 	ERR_FAIL_COND(!p_model_entry_path.ends_with(".model3.json"));
 
-	setup_pending = true;
+	if (p_model_entry_path == model_entry_path && user_model->is_initialized()) {
+		return;
+	}
+
+	model_setup_pending = true;
 	model_entry_path = p_model_entry_path;
 
 	if (is_inside_tree()) {
 		_stop_motion_sound();
-		_ensure_setup();
+		_ensure_model_setup();
 		_update_animation_player(model_entry_path.get_base_dir());
 		_update_voice_player();
 	}
@@ -807,7 +813,7 @@ void Live2DModelInstance::_apply_model_settings() {
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
 
-	mask_size_override = p_size;
+	configured_mask_size = p_size;
 
 	if (!user_model || !user_model->is_initialized()) {
 		return;
@@ -817,10 +823,10 @@ void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 		WARN_PRINT("[GDLive2D] Setting mask_size has no effect on a model without clipping masks.");
 	}
 
-	drawable_mask_group.set_viewport_size(mask_size_override);
-	offscreen_mask_group.set_viewport_size(mask_size_override);
+	drawable_mask_group.set_viewport_size(configured_mask_size);
+	offscreen_mask_group.set_viewport_size(configured_mask_size);
 
-	user_model->update_mask_size(mask_size_override);
+	user_model->update_mask_size(configured_mask_size);
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
@@ -831,7 +837,11 @@ Vector2i Live2DModelInstance::get_mask_size() const {
 		return offscreen_mask_group.get_viewport_size();
 	}
 
-	return Vector2i(2, 2);
+	if (configured_mask_size != Vector2i()) {
+		return configured_mask_size;
+	}
+
+	return Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
 }
 
 void Live2DModelInstance::set_drag_position(const Vector2 &p_position) {
@@ -1045,6 +1055,16 @@ void Live2DModelInstance::_validate_property(PropertyInfo &p_property) const {
 	}
 }
 
+String Live2DModelInstance::_get_property_warning(const StringName &p_name) const {
+	const String key = p_name;
+
+	if (key.begins_with("debug_") || key.begins_with("Model/") || key.begins_with("Parameter/") || key.begins_with("PartOpacity/")) {
+		return "Runtime value is not saved with the scene.";
+	}
+
+	return String();
+}
+
 Live2DModelInstance::Live2DModelInstance() {
 	user_model = memnew(Live2DUserModel);
 }
@@ -1059,18 +1079,22 @@ Ref<PackedScene> Live2DModelInstance::create_packed_scene(const String &p_model_
 	Live2DModelInstance *instance = memnew(Live2DModelInstance);
 	instance->set_name(p_model_entry_path.get_base_dir().get_file());
 
-	// Pack the animation player and its library.
+	// Pack the animation player and the voice player.
 	if (p_model_entry_path.ends_with(".model3.json")) {
 		instance->user_model->load_setting_json(p_model_entry_path);
-		if (instance->user_model->get_setting_json()) {
-			instance->_update_animation_player(p_model_entry_path.get_base_dir());
-			instance->_update_voice_player();
-			instance->model_entry_path = p_model_entry_path;
+		if (!instance->user_model->get_setting_json()) {
+			memdelete(instance);
+			ERR_PRINT(vformat("[GDLive2D] Failed to load model setting: %s", p_model_entry_path));
+			return Ref<PackedScene>();
 		}
+
+		instance->_update_animation_player(p_model_entry_path.get_base_dir());
+		instance->_update_voice_player();
+		instance->model_entry_path = p_model_entry_path;
 	}
 
 	// Refuse to pack hollow scenes.
-	if (instance->get_model_entry().is_empty()) {
+	if (instance->model_entry_path.is_empty()) {
 		memdelete(instance);
 		ERR_PRINT(String("[GDLive2D] Failed to pack scene for: ") + p_model_entry_path);
 		return Ref<PackedScene>();
