@@ -91,8 +91,8 @@ void Live2DModelInstance::_update_model_properties() {
 	notify_property_list_changed();
 }
 
-void Live2DModelInstance::_ensure_setup() {
-	if (!setup_pending || model_entry_path.is_empty()) {
+void Live2DModelInstance::_ensure_model_setup() {
+	if (!model_setup_pending) {
 		return;
 	}
 
@@ -130,7 +130,7 @@ void Live2DModelInstance::_ensure_setup() {
 
 	_create_renderer();
 
-	setup_pending = false;
+	model_setup_pending = false;
 }
 
 void Live2DModelInstance::_setup_pose_groups(const String &p_model_dir) {
@@ -283,7 +283,7 @@ void Live2DModelInstance::_notification(int p_what) {
 		} break;
 
 		case NOTIFICATION_ENTER_TREE: {
-			_ensure_setup();
+			_ensure_model_setup();
 			_sync_mask_viewport_enabled();
 
 			if (!animation_player && !model_entry_path.is_empty()) {
@@ -759,12 +759,12 @@ void Live2DModelInstance::set_model_entry(const String &p_model_entry_path) {
 		return;
 	}
 
-	setup_pending = true;
+	model_setup_pending = true;
 	model_entry_path = p_model_entry_path;
 
 	if (is_inside_tree()) {
 		_stop_motion_sound();
-		_ensure_setup();
+		_ensure_model_setup();
 		_update_animation_player(model_entry_path.get_base_dir());
 		_update_voice_player();
 	}
@@ -813,7 +813,7 @@ void Live2DModelInstance::_apply_model_settings() {
 void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 	ERR_FAIL_COND(p_size.x <= 0 || p_size.y <= 0);
 
-	mask_size_override = p_size;
+	configured_mask_size = p_size;
 
 	if (!user_model || !user_model->is_initialized()) {
 		return;
@@ -823,21 +823,22 @@ void Live2DModelInstance::set_mask_size(const Vector2i &p_size) {
 		WARN_PRINT("[GDLive2D] Setting mask_size has no effect on a model without clipping masks.");
 	}
 
-	drawable_mask_group.set_viewport_size(mask_size_override);
-	offscreen_mask_group.set_viewport_size(mask_size_override);
+	drawable_mask_group.set_viewport_size(configured_mask_size);
+	offscreen_mask_group.set_viewport_size(configured_mask_size);
 
-	user_model->update_mask_size(mask_size_override);
+	user_model->update_mask_size(configured_mask_size);
 }
 
 Vector2i Live2DModelInstance::get_mask_size() const {
-	if (mask_size_override != Vector2i()) {
-		return mask_size_override;
-	}
 	if (!drawable_mask_group.is_empty()) {
 		return drawable_mask_group.get_viewport_size();
 	}
 	if (!offscreen_mask_group.is_empty()) {
 		return offscreen_mask_group.get_viewport_size();
+	}
+
+	if (configured_mask_size != Vector2i()) {
+		return configured_mask_size;
 	}
 
 	return Vector2i(Live2DRenderer::DEFAULT_MASK_SIZE, Live2DRenderer::DEFAULT_MASK_SIZE);
