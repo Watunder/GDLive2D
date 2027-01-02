@@ -23,6 +23,15 @@ using namespace godot;
 #include "src/live2d_motion.h"
 #include "src/rendering/live2d_shader_library.h"
 
+#ifdef TOOLS_ENABLED
+#include "src/editor/live2d_editor_plugin.h"
+#ifdef GDEXTENSION
+#include <godot_cpp/classes/editor_plugin_registration.hpp>
+#elif defined(GODOT_MODULE)
+#include "editor/plugins/editor_plugin.h"
+#endif
+#endif
+
 #include <CubismFramework.hpp>
 
 static CubismAllocator _cubism_allocator;
@@ -100,6 +109,13 @@ void initialize_live2d_module(ModuleInitializationLevel p_level) {
 		ResourceLoader::add_resource_format_loader(resource_format_loader_live2d_expression, true);
 #endif
 	}
+
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_CLASS(Live2DEditorPlugin);
+		EditorPlugins::add_by_type<Live2DEditorPlugin>();
+	}
+#endif
 }
 
 void uninitialize_live2d_module(ModuleInitializationLevel p_level) {
@@ -124,6 +140,14 @@ void uninitialize_live2d_module(ModuleInitializationLevel p_level) {
 		resource_format_loader_live2d_motion.unref();
 		resource_format_loader_live2d_expression.unref();
 	}
+
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+#ifdef GDEXTENSION
+		EditorPlugins::remove_by_type<Live2DEditorPlugin>();
+#endif
+	}
+#endif
 }
 
 #ifdef GDEXTENSION
